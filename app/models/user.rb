@@ -16,6 +16,9 @@ class User < ApplicationRecord
   has_many :collaborations, dependent: :destroy
   has_many :shared_projects, through: :collaborations, source: :project
 
+  # Named, ordered groups of this user's own projects. See Collection.
+  has_many :collections, dependent: :destroy
+
   belongs_to :tos, class_name: "Term", required: false
   belongs_to :privacy, class_name: "Term", required: false
 
@@ -189,6 +192,15 @@ class User < ApplicationRecord
   # AccountDeletionsController#show, where it can be undone.
   def pending_deletion?
     deletion_requested_at.present?
+  end
+
+  # Whether `viewer` (nil for a signed-out visitor) may see this user's public face:
+  # the profile page and the public collection pages under it. An unsubscribed
+  # owner can still see their own (to preview it before subscribing), but no one
+  # else can.
+  def profile_visible_to?(viewer)
+    return false if pending_deletion?
+    viewer == self || has_subscriber_benefits?
   end
 
   def purge_at

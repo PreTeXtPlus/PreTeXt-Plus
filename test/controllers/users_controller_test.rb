@@ -157,4 +157,24 @@ class UsersControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "p", text: "No published outputs yet."
   end
+
+  test "profile lists only the owner's public collections, linked to their public pages" do
+    subscriber = users(:subscribed)
+    subscriber.collections.create!(name: "Unlisted Shelf", visibility: :unlisted)
+    subscriber.collections.create!(name: "Private Shelf")
+
+    get user_profile_path(subscriber.username)
+    assert_response :success
+    assert_select "#public-collections a[href=?]",
+      public_collection_path(subscriber.username, "subscribed-shelf"), text: /Subscribed Shelf/
+    assert_select "#public-collections", text: /Unlisted Shelf/, count: 0
+    assert_select "#public-collections", text: /Private Shelf/, count: 0
+  end
+
+  test "profile has no collections section without public collections" do
+    sign_in users(:two)
+    get user_profile_path(users(:two).username)
+    assert_response :success
+    assert_select "#public-collections", count: 0
+  end
 end

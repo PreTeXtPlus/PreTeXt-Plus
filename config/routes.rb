@@ -110,6 +110,8 @@ Rails.application.routes.draw do
   # "/:username" to collide with "/tos", "/subscriptions", etc.) while reading as a
   # public handle, the way it does on most other sites.
   get "@:username" => "users#show", as: :user_profile
+  # A public or unlisted collection, under its owner's handle.
+  get "@:username/:slug" => "public_collections#show", as: :public_collection
 
   get "tos" => "terms#tos", as: "tos"
   get "privacy" => "terms#privacy", as: "privacy"
@@ -130,7 +132,19 @@ Rails.application.routes.draw do
       post "invoice" => "subscription_types#invoice", as: "invoice"
     end
   end
+  # Named, ordered groups of an author's own projects. Memberships are what the
+  # collection page adds, removes and reorders.
+  resources :collections do
+    resources :memberships, only: %i[ create destroy ], controller: "collection_memberships" do
+      member do
+        patch :move
+      end
+    end
+  end
+
   resources :projects do
+    # Which of the owner's collections hold this project, set from its dashboard.
+    resource :collections, only: :update, controller: "project_collections"
     member do
       get "download" => "projects#download", as: "download"
     end
