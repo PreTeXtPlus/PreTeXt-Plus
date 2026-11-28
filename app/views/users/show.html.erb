@@ -3,7 +3,7 @@
 <% content_for(:subtitle, "@#{@profile_user.username}") %>
 
 <%# Reaching this page at all while unlisted means the viewer is the owner --
-    profile_visible? in UsersController is what keeps anyone else out. %>
+    User#profile_visible_to? is what keeps anyone else out. %>
 <% unless @profile_user.has_subscriber_benefits? %>
   <div class="mt-4 text-sm text-amber-800 bg-amber-50 rounded-md p-3">
     ⚠ This profile isn't public yet — only you can see it.
@@ -12,34 +12,29 @@
   </div>
 <% end %>
 
-<div id="public-projects" class="mt-6 space-y-4">
-  <% if @projects.any? %>
-    <% @projects.each do |project| %>
-      <% published_targets = project.targets.select(&:published?) %>
-      <div class="rounded-xl bg-white p-4 ring-2 ring-gray-100 hover:ring-indigo-200">
-        <h3 class="text-lg font-medium"><%= project.title %></h3>
-        <% if project.description.present? %>
-          <p class="mt-1 text-sm text-gray-600"><%= project.description %></p>
-        <% end %>
-        <div class="mt-2 flex flex-wrap items-center gap-2">
-          <%# target_public_url, never share_project_path -- a profile visitor should
-              land on the built output itself, not the dashboard's quick-build page. %>
-          <% published_targets.each do |target| %>
-            <%= link_to target.name, target_public_url(target),
-                  class: "inline-flex items-center rounded-full border border-gray-300 px-2.5 py-1 text-xs font-medium hover:bg-gray-50",
-                  target: "_blank", rel: "noopener", data: { turbo: false } %>
+<% if @collections.any? %>
+  <section id="public-collections" class="mt-6">
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">Collections</h2>
+    <div class="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <% @collections.each do |collection| %>
+        <%= link_to public_collection_path(@profile_user.username, collection.slug),
+              class: "block rounded-xl bg-white p-4 ring-2 ring-gray-100 hover:ring-indigo-200" do %>
+          <h3 class="truncate text-lg font-medium"><%= collection.name %></h3>
+          <% if collection.description.present? %>
+            <p class="mt-1 text-sm text-gray-600 line-clamp-2"><%= collection.description %></p>
           <% end %>
-          <%# @projects is already scoped to publicly_listed (visibility: :public), so
-              this is always non-private -- no private_visibility? guard needed here. %>
-          <%= link_to "View source", share_source_project_path(project),
-                class: "inline-flex items-center rounded-full border border-gray-300 px-2.5 py-1 text-xs font-medium hover:bg-gray-50",
-                target: "_blank", rel: "noopener", data: { turbo: false } %>
-        </div>
-        <% if published_targets.empty? %>
-          <p class="mt-1 text-xs text-gray-500">No published outputs yet.</p>
         <% end %>
-      </div>
-    <% end %>
+      <% end %>
+    </div>
+  </section>
+<% end %>
+
+<div id="public-projects" class="mt-6 space-y-4">
+  <% if @collections.any? %>
+    <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">Projects</h2>
+  <% end %>
+  <% if @projects.any? %>
+    <%= render partial: "users/public_project", collection: @projects, as: :project %>
   <% else %>
     <p class="text-center my-10 text-gray-600">No public projects yet.</p>
   <% end %>

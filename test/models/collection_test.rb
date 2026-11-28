@@ -124,4 +124,24 @@ class CollectionTest < ActiveSupport::TestCase
     collection.collection_memberships.create!(project: projects(:one))
     assert_operator collection.reload.updated_at, :>, 1.minute.ago
   end
+
+  test "only a subscriber can make a collection public or unlisted" do
+    %w[public unlisted].each do |visibility|
+      collection = users(:one).collections.build(name: "Shared", visibility: visibility)
+      assert_not collection.valid?, visibility
+      assert_includes collection.errors[:visibility], "can only be public or unlisted for subscribers"
+
+      assert users(:subscribed).collections.build(name: "Shared #{visibility}", visibility: visibility).valid?, visibility
+    end
+
+    private_one = collections(:one)
+    assert_not private_one.update(visibility: :unlisted)
+    assert private_one.reload.private_visibility?
+  end
+
+  test "a lapsed subscriber can still edit a collection that is already public" do
+    collection = collections(:public_one) # user one, not subscribed
+    assert collection.update(name: "Renamed", description: "Still here")
+    assert collection.update(visibility: :private)
+  end
 end

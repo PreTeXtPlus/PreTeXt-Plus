@@ -45,7 +45,7 @@ class CollectionsControllerTest < ActionDispatch::IntegrationTest
     sign_in users(:two)
     get projects_url # Devise's test sign_in only sticks once a request succeeds
     Collection.visibilities.each_key do |visibility|
-      @collection.update!(visibility: visibility)
+      @collection.update_column(:visibility, visibility) # user one isn't a subscriber
       get collection_url(@collection)
       assert_response :not_found, visibility
     end
@@ -59,14 +59,85 @@ class CollectionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "create derives a slug and opens the new collection" do
-    sign_in @user
-    assert_difference -> { @user.collections.count } do
+    subscriber = users(:subscribed)
+    sign_in subscriber
+    assert_difference -> { subscriber.collections.count } do
       post collections_url, params: { collection: { name: "Calculus Sequence", visibility: "public" } }
     end
-    collection = @user.collections.find_by!(name: "Calculus Sequence")
+    collection = subscriber.collections.find_by!(name: "Calculus Sequence")
     assert_equal "calculus-sequence", collection.slug
     assert collection.public_visibility?
     assert_redirected_to collection
+  end
+
+  test "a non-subscriber can't create a public or unlisted collection" do
+    sign_in @user
+    %w[public unlisted].each do |visibility|
+      assert_no_difference -> { Collection.count }, visibility do
+        post collections_url, params: { collection: { name: "Shared", visibility: visibility } }
+      end
+      assert_response :unprocessable_entity
+      assert_includes response.body, "can only be public or unlisted for subscribers"
+    end
+  end
+
+  test "the form offers visibility only to a subscriber" do
+    sign_in @user
+    get new_collection_url
+    assert_select "select[name=?]", "collection[visibility]", count: 0
+    assert_select "p", text: "Visibility"
+    assert_select "#collection-visibility-upsell a[href=?]", subscriptions_path, text: "Subscribe"
+    assert_not_includes response.body, "Unlisted: anyone with the link"
+
+    sign_in users(:subscribed)
+    get new_collection_url
+    assert_select "select[name=?]", "collection[visibility]"
+    assert_select "#collection-visibility-upsell", count: 0
+  end
+
+  test "a lapsed subscriber's edits leave a shared collection's visibility alone" do
+    sign_in @user
+    collection = collections(:public_one)
+    patch collection_url(collection), params: { collection: { name: "Renamed" } }
+    assert_redirected_to collection
+    assert collection.reload.public_visibility?
+    assert_equal "Renamed", collection.name
+  end
+
+  test "the author page tells a non-subscriber how to share publicly" do
+    sign_in @user
+    [ @collection, collections(:public_one) ].each do |collection|
+      get collection_url(collection)
+      assert_select "#collection-sharing", text: /To share this collection publicly,\s+subscribe\s+and set its visibility to unlisted or public\./
+      assert_select "#collection-sharing a[href=?]", subscriptions_path, text: "subscribe"
+      assert_select "a", text: "View public page", count: 0
+    end
+  end
+
+  test "the author page links a subscriber's shared collection to its public page" do
+    sign_in users(:subscribed)
+    collection = collections(:subscribed_public)
+    get collection_url(collection)
+    path = public_collection_path("subscribed-user", "subscribed-shelf")
+    assert_select "a[href=?]", path, text: "View public page"
+    assert_select "#collection-sharing", count: 0
+  end
+
+  test "the author page points a subscriber's private collection at the visibility setting" do
+    sign_in users(:subscribed)
+    collection = users(:subscribed).collections.create!(name: "Drafts")
+    get collection_url(collection)
+    assert_select "#collection-sharing", text: /Only you can see this collection/
+    assert_select "a", text: "View public page", count: 0
+  end
+
+  test "the author page asks a subscriber without a username to set one" do
+    subscriber = users(:subscribed)
+    subscriber.update_column(:username, nil)
+    sign_in subscriber
+    get collection_url(collections(:subscribed_public))
+    assert_select "#collection-sharing a[href=?]", edit_user_path(subscriber), text: "Set a username"
+    assert_select "a", text: "View public page", count: 0
   end
 
   test "create from a project files it and returns to the project" do

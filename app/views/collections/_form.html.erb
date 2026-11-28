@@ -38,14 +38,26 @@
           class: "mt-2 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" %>
   </div>
 
+  <%# Sharing is a subscriber feature (Collection#sharing_requires_subscription), so
+      a non-subscriber gets no choice to make. Leaving the field out leaves the
+      visibility as it is, including a lapsed subscriber's already-shared one. %>
   <div>
-    <%= form.label :visibility, class: "block text-sm font-medium text-gray-700" %>
-    <%= form.select :visibility, Collection.visibilities.keys.map { |v| [ v.humanize, v ] }, {},
-          class: "mt-2 rounded-md bg-white border border-gray-300 px-3 py-2 text-sm" %>
-    <p class="mt-1 text-xs text-gray-500">
-      Public: may be listed on your profile. Unlisted: anyone with the link can see it. Private: only you.
-      Private projects in a collection stay hidden from everyone else either way.
-    </p>
+    <% if current_user.has_subscriber_benefits? %>
+      <%= form.label :visibility, class: "block text-sm font-medium text-gray-700" %>
+      <%= form.select :visibility, Collection.visibilities.keys.map { |v| [ v.humanize, v ] }, {},
+            class: "mt-2 rounded-md bg-white border border-gray-300 px-3 py-2 text-sm" %>
+      <p class="mt-1 text-xs text-gray-500">
+        Public: may be listed on your profile. Unlisted: anyone with the link can see it. Private: only you.
+        Private projects in a collection stay hidden from everyone else either way.
+      </p>
+    <% else %>
+      <%# Not a <label>: there is no field for it to name. %>
+      <p class="block text-sm font-medium text-gray-700">Visibility</p>
+      <p id="collection-visibility-upsell" class="mt-1 text-xs text-gray-500">
+        <%= link_to "Subscribe", subscriptions_path, class: "font-semibold hover:underline" %>
+        to create a public link to your collection anyone can open.
+      </p>
+    <% end %>
   </div>
 
   <div class="flex gap-2">

@@ -33,6 +33,13 @@ class Collection < ApplicationRecord
     format: { with: SLUG_FORMAT, message: "may only contain lowercase letters, numbers, and single hyphens" },
     uniqueness: { scope: :user_id }
 
+  # Sharing a collection is a subscriber feature, like the profile it sits under.
+  # Checked only when a collection becomes non-private, so a lapsed subscriber can
+  # still edit one that already is (it is hidden from others until they resubscribe;
+  # see User#profile_visible_to?).
+  validate :sharing_requires_subscription,
+    if: -> { !private_visibility? && (new_record? || will_save_change_to_visibility?) }
+
   # Derived from the name when none is given; set or change it explicitly to choose one.
   before_validation :assign_slug, on: :create
 
@@ -56,6 +63,11 @@ class Collection < ApplicationRecord
   end
 
   private
+
+  def sharing_requires_subscription
+    return if user&.has_subscriber_benefits?
+    errors.add(:visibility, "can only be public or unlisted for subscribers")
+  end
 
   # The name, parameterized and trimmed to fit, with -2, -3, ... appended until it is
   # free among the owner's collections. A name with nothing URL-safe in it ("★")

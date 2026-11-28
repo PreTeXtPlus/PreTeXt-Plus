@@ -7,12 +7,38 @@
   <%= @collection.name %>
   <%= project_visibility_pill(@collection) %>
 <% end %>
+<% subscriber = current_user.has_subscriber_benefits? %>
+<% shareable = subscriber && !@collection.private_visibility? && current_user.has_profile_page? %>
 <% content_for :subtitle do %>
   <p><%= pluralize(@memberships.size, "project") %></p>
 <% end %>
 <% content_for :actions do %>
+  <% if shareable %>
+    <%= link_to "View public page", public_collection_path(current_user.username, @collection.slug),
+          class: "#{button_classes(color: "indigo", outlined: true)} px-3.5 py-2" %>
+  <% end %>
   <%= link_to "Edit", edit_collection_path(@collection),
         class: "#{button_classes(color: "gray", outlined: true)} px-3.5 py-2" %>
+<% end %>
+
+<%# How to get this collection a public link, while it has none. Sharing is a
+    subscriber feature -- see Collection#sharing_requires_subscription. Once it is
+    shared, the "View public page" button is all there is to say. %>
+<% unless shareable %>
+<div id="collection-sharing" class="mt-4 rounded-md bg-gray-50 p-3 text-sm text-gray-700">
+  <% if !subscriber %>
+    To share this collection publicly,
+    <%= link_to "subscribe", subscriptions_path, class: "text-blue-600 hover:underline" %>
+    and set its visibility to unlisted or public.
+  <% elsif @collection.private_visibility? %>
+    Only you can see this collection.
+    <%= link_to "Make it public or unlisted", edit_collection_path(@collection), class: "text-blue-600 hover:underline" %>
+    to get a link you can share with anyone.
+  <% else %>
+    <%= link_to "Set a username", edit_user_path(current_user), class: "text-blue-600 hover:underline" %>
+    in your account settings to get a link to this collection.
+  <% end %>
+</div>
 <% end %>
 
 <% if @collection.description.present? %>

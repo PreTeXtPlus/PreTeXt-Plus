@@ -9,3 +9,12 @@ public_one:
   name: My Public Collection
   slug: my-public-collection
   visibility: public
+
+# The subscribed user's, so its public page at /@subscribed-user/subscribed-shelf
+# is visible to everyone.
+subscribed_public:
+  user: subscribed
+  name: Subscribed Shelf
+  slug: subscribed-shelf
+  description: Things worth reading.
+  visibility: public

@@ -110,6 +110,8 @@ Rails.application.routes.draw do
   # "/:username" to collide with "/tos", "/subscriptions", etc.) while reading as a
   # public handle, the way it does on most other sites.
   get "@:username" => "users#show", as: :user_profile
+  # A public or unlisted collection, under its owner's handle.
+  get "@:username/:slug" => "public_collections#show", as: :public_collection
 
   get "tos" => "terms#tos", as: "tos"
   get "privacy" => "terms#privacy", as: "privacy"

@@ -45,7 +45,7 @@ class CollectionMembershipsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "others cannot change a collection, even a visible one" do
-    @collection.update!(visibility: :public)
+    @collection.update_column(:visibility, :public) # user one isn't a subscriber
     sign_in users(:two)
     get projects_url # Devise's test sign_in only sticks once a request succeeds
 

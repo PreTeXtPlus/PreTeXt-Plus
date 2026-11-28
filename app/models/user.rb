@@ -194,6 +194,15 @@ class User < ApplicationRecord
     deletion_requested_at.present?
   end
 
+  # Whether `viewer` (nil for a signed-out visitor) may see this user's public face:
+  # the profile page and the public collection pages under it. An unsubscribed
+  # owner can still see their own (to preview it before subscribing), but no one
+  # else can.
+  def profile_visible_to?(viewer)
+    return false if pending_deletion?
+    viewer == self || has_subscriber_benefits?
+  end
+
   def purge_at
     deletion_requested_at && deletion_requested_at + DELETION_GRACE_PERIOD
   end

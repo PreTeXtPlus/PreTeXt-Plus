@@ -195,16 +195,16 @@ class AbilityTest < ActiveSupport::TestCase
       assert_not ability.can?(:update, collections(:public_one))
     end
 
-    collections(:one).update!(visibility: :unlisted)
+    collections(:one).update_column(:visibility, :unlisted) # user one isn't a subscriber
     assert Ability.new(nil).can?(:read, collections(:one))
-    assert_equal [ collections(:one), collections(:public_one) ].to_set,
+    assert_equal [ collections(:one), collections(:public_one), collections(:subscribed_public) ].to_set,
       Collection.accessible_by(Ability.new(nil), :read).to_set
   end
 
   test "an owner pending deletion takes their collections down" do
     users(:one).update!(deletion_requested_at: Time.current)
     assert_not Ability.new(nil).can?(:read, collections(:public_one))
-    assert_empty Collection.accessible_by(Ability.new(nil), :read)
+    assert_empty Collection.accessible_by(Ability.new(nil), :read).where(user: users(:one))
   end
 
   test "only a project's owner adds it to their own collection" do

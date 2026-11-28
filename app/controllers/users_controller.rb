@@ -39,11 +39,13 @@ class UsersController < ApplicationController
   # doesn't confirm to a stranger that the username exists.
   def show
     @profile_user = User.find_by_username(params[:username])
-    raise ActiveRecord::RecordNotFound unless @profile_user && profile_visible?(@profile_user)
+    raise ActiveRecord::RecordNotFound unless @profile_user&.profile_visible_to?(current_user)
 
     # Each card lists its own published targets, so eager-load them rather than
     # querying per project.
     @projects = @profile_user.projects.publicly_listed.includes(:targets)
+    # Unlisted collections stay off the profile; their links are shared by hand.
+    @collections = @profile_user.collections.publicly_listed.order(updated_at: :desc)
   end
 
   def update
@@ -56,11 +58,6 @@ class UsersController < ApplicationController
   end
 
   private
-
-  def profile_visible?(profile_user)
-    return false if profile_user.pending_deletion?
-    current_user == profile_user || profile_user.has_subscriber_benefits?
-  end
 
   # Nothing is created and no email is sent. The message is honest rather than a fake
   # success in case a browser extension, not a bot, filled the field in.
