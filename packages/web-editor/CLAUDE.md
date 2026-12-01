@@ -473,6 +473,50 @@ an `<exercise>`'s. See `docs/doenet-plan.md`.
   `DOENET_DEFAULT_ATTRS`); Insert → Interactives & Media has a DoenetML activity
   typed in place. `__tests__/doenet.test.ts` runs every wrapper through the schema.
 
+### Interactives (`src/interactives/`)
+
+A record of the exercise pool whose `sourceFormat` is `"javascript"` or `"doenetml"` is
+not an exercise but an interactive (`isInteractive`); the format is its variant. The host
+stores it as its own kind (Rails `Content#kind` `interactive`, derived from the format).
+See `docs/interactives-plan.md`. A Doenet activity is `src/doenet/`; the rest of this
+section is the JavaScript variant, whose `source` is the author's script.
+
+- **Same pool, own list.** Both kinds share `projectExercises`, the collab `exercises`
+  map and the host hooks (`onCreateExercise`, …), because `<plus:exercise>` and
+  `<plus:interactive>` resolve against the same refs and a Doenet activity is placed by
+  either. `exerciseView.ts` splits the rows (`exerciseRowInGroup`, from each row's
+  `placedAs` tags): the **Interactives** view lists every interactive, the Exercises
+  view the exercises plus any interactive the document places under a wrapper tag.
+  `NewInteractiveForm` creates either variant; `NewExerciseForm` still offers Doenet.
+- **Assembly** (`wrapJsInteractive`): `<interactive platform="javascript">` named by
+  the ref, a `<slate xml:id="<ref>-slate">` of the record's surface (none for
+  `surface="none"`), then `<script>` holding the source in CDATA (`scriptCdata`). Placed
+  only by `<plus:interactive>` — any other tag resolves to a comment — and never run
+  through `expandRefs`. `script` is in `OPAQUE_ELEMENTS`. Multi-file assembly writes
+  `interactives/<ref>.js`.
+- **Size is the placement's.** `width`/`aspect` go on the placeholder and reach the
+  `<interactive>` through `applyPlaceholderAttrs`; the record supplies neither
+  (`JS_INTERACTIVE_UNSTORED_ATTRS`), and the slate has no `aspect` so it inherits.
+- **Files it loads are file assets.** A `.js`/`.css` upload is an ordinary file asset
+  (`isSupportFile`), kept out of `buildProjectAssetView` (the Images list). The record's
+  own `files` attr lists asset refs; `jsInteractiveFiles` turns them into `@source` /
+  `@css` (the assets' `fileRef`s, which PreTeXt and the preview both read from
+  `external/`). `JS_INTERACTIVE_OWN_ATTRS` are `surface`, `script-type`, `files`.
+- **Editing** is the code editor, in the `javascript` `EditorLanguage` (Monaco's own):
+  the record is an `openRecord` in `Editors`, so typing goes through
+  `applyRecordSourceChange` and the collab `Y.Text` like a snippet's. The preview is
+  `assembleExercisePreviewSource` (the bare interactive in a plain article), which the
+  renderer returns as an iframe page and `iframePages.ts` sandboxes. The drawer
+  (`ExerciseSettings`) holds the surface, the files (tick, upload through
+  `onUploadFile` → the host's `onAssetUpload`, delete) and the module switch; it starts
+  closed, except right after creation.
+- **Creating** (`create/NewInteractiveForm.tsx`, a `{ kind: "exercise", interactive: true }`
+  request): a template from `JS_INTERACTIVE_TEMPLATES` (canvas, JSXGraph, D3, blank; the
+  two library ones are ES modules importing from a CDN) or a `.js` file read in the
+  browser into the source. The starters find their slate with
+  `querySelector`, not by id, so a rename or an `instance` does not break them.
+  `__tests__/jsInteractives.test.ts` runs every template through the schema.
+
 ### Collaboration (`src/collab/`)
 
 Optional real-time co-editing via Yjs, activated by passing a `collaboration` prop (`{ doc, awareness, user }`) to `Editors`. The **host owns the transport** — it creates, seeds (`seedDocFromState`), and syncs the `Y.Doc` with its server; the editor only binds to it. `yjs` and `y-protocols` are **peer dependencies** so host and editor share one instance.

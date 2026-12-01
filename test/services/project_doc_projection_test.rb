@@ -258,12 +258,19 @@ class ProjectDocProjectionTest < ActiveSupport::TestCase
 
     project!
 
+    # In the document it is one of the exercises; the row is the interactive
+    # its format says it is.
     activity = Content.find(DOENET_EXERCISE_ID)
-    assert activity.exercise?
+    assert activity.interactive?
     assert activity.doenetml_source_format?
     assert_equal "projected-drag", activity.ref
     assert_equal "<p>What is <m>2+2</m>? <answer>4</answer></p>", activity.source
     assert_equal({ "width" => "100%", "aspect" => "4:3" }, activity.attrs)
+
+    # Projected again, onto the interactive row it now has: no clash of kinds.
+    project!
+    assert_empty @project.reload.projection_issues
+    assert Content.find(DOENET_EXERCISE_ID).interactive?
   end
 
   test "an exercise tombstone removes the exercise" do

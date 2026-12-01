@@ -27,7 +27,7 @@ class Project < ApplicationRecord
   # an opaque key and the server -- not this record -- is what integrates its
   # updates. See ProjectDoc, #collaborative? and #reset_collaborative_doc!.
 
-  # Everything the document is made of: its divisions, snippets, exercises and assets
+  # Everything the document is made of: its divisions, snippets, exercises, interactives and assets
   # (see Content). dependent: :destroy so deleting a project drops all of it,
   # attached files included -- none of it has a life outside its project. Only
   # this association cascades; the per-kind ones below are views of it.
@@ -39,7 +39,13 @@ class Project < ApplicationRecord
   # asset says which kind of asset it is itself.
   has_many :divisions, -> { divisions }, class_name: "Content", inverse_of: :project
   has_many :snippets, -> { snippets }, class_name: "Content", inverse_of: :project
-  has_many :exercises, -> { exercises }, class_name: "Content", inverse_of: :project
+  # Exercises and interactives together (Content::EXERCISE_POOL_KINDS), as
+  # `assets` is both kinds of asset: the editor keeps them in one pool, because
+  # the same placeholders resolve against both. A record built here starts as
+  # an exercise and becomes an interactive if its format says so (see
+  # Content#take_kind_from_format).
+  has_many :exercises, -> { exercise_pool.create_with(kind: :exercise) }, class_name: "Content", inverse_of: :project
+  has_many :interactives, -> { interactives }, class_name: "Content", inverse_of: :project
   has_many :assets, -> { assets }, class_name: "Content", inverse_of: :project
   # allow_destroy lets the editor remove a record by sending `_destroy: true`.
   accepts_nested_attributes_for :divisions, :snippets, :exercises, :assets, allow_destroy: true

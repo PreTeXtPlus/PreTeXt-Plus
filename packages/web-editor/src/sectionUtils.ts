@@ -22,6 +22,15 @@ import { derivePretextContent } from "./contentConversion";
 import { resolveAssetRef, type GeneratedSourceIncluder } from "./assetTransforms";
 import { escapeAttribute, escapeText, unescapeAttribute } from "./xmlUtils";
 import { DEFAULT_DOENETML_VERSION, DOENET_STATIC_FALLBACK, docinfoHasDoenetml, doenetmlCdata } from "./doenet";
+import {
+  INTERACTIVE_SOURCE_DIR,
+  JS_INTERACTIVE_OWN_ATTRS,
+  JS_INTERACTIVE_UNSTORED_ATTRS,
+  jsInteractiveFiles,
+  jsSlateId,
+  jsSurface,
+  scriptCdata,
+} from "./interactives";
 import { DEFAULT_LATEX_IMAGE_PREAMBLE } from "./generators/tikz/document";
 import { findTagEnd, isNameStart, readName } from "./components/editorConfigs/xmlTags";
 
@@ -1542,6 +1551,36 @@ export function parseExerciseRefs(
   sourceFormat: SourceFormat,
 ): ExerciseRef[] {
   return parseRecordRefs(EXERCISE_TAG_PATTERN, content, sourceFormat);
+}
+
+/** One exercise placeholder: the record it names and the tag it places it under. */
+export interface ExercisePlacement {
+  ref: string;
+  tag: ExercisePlacementTag;
+}
+
+/**
+ * {@link parseExerciseRefs}, keeping each placeholder's tag: whether the
+ * record is placed as an exercise, a project-like, or a bare interactive.
+ */
+export function parseExercisePlacements(
+  content: string,
+  sourceFormat: SourceFormat,
+): ExercisePlacement[] {
+  const tags = `(${EXERCISE_PLACEMENT_TAGS.join("|")})`;
+  const source: Record<SourceFormat, string> = {
+    pretext: `<plus:${tags}\\b[^>]*\\bref="([^"]+)"`,
+    markdown: `::${tags}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
+    latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${tags}\\}\\{([^}]+)\\}`,
+  };
+  const re = new RegExp(source[sourceFormat], "g");
+  const scanned = blankInert(content, sourceFormat);
+  const placements: ExercisePlacement[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(scanned)) !== null) {
+    placements.push({ ref: m[2], tag: m[1] as ExercisePlacementTag });
+  }
+  return placements;
 }
 
 /** {@link renameSnippetRef}, for exercise placeholders under every placement tag. */
@@ -3401,6 +3440,8 @@ const OPAQUE_ELEMENTS: ReadonlySet<string> = new Set([
   "mermaid",
   // A Doenet activity's slate holds DoenetML as escaped text (see `wrapExerciseSource`).
   "slate",
+  // A JavaScript interactive's script (see `wrapJsInteractive`).
+  "script",
 ]);
 
 /** Attributes that give an element an identity PreTeXt requires to be unique. */
@@ -3662,8 +3703,14 @@ export function wrapExerciseSource(
   exercise: Exercise,
   tag: ExercisePlacementTag = "exercise",
   slateContent?: string,
+  assets: readonly Asset[] = [],
 ): string {
   if (exercise.sourceFormat === "doenetml") return wrapDoenetActivity(exercise, tag, slateContent);
+  if (exercise.sourceFormat === "javascript") {
+    return tag === "interactive"
+      ? wrapJsInteractive(exercise, assets, slateContent)
+      : `<!-- ${exercise.ref} is a JavaScript interactive: place it with <plus:interactive ref="${exercise.ref}"/> -->`;
+  }
   if (tag !== "exercise") {
     return `<!-- ${exercise.ref} is not a Doenet activity: place it with <plus:exercise ref="${exercise.ref}"/> -->`;
   }
@@ -3724,6 +3771,56 @@ function wrapDoenetActivity(
 }
 
 /**
+ * A JavaScript interactive as PreTeXt: `<interactive platform="javascript">`
+ * named by the record's ref, a `<slate>` of the record's surface for the
+ * script to draw on (none for `surface="none"`), then the script itself in a
+ * `<script>`, verbatim in a CDATA section. PreTeXt writes that script at the
+ * end of the interactive's own page, after the slate and after the files the
+ * `@source` attribute names.
+ *
+ * `@source` and `@css` are the record's `files`: the external filenames of the
+ * project's file assets it names ({@link jsInteractiveFiles}). A ref with no
+ * such file is left out, with a comment saying so.
+ *
+ * No size is written. `width` and `aspect` are the placement's, copied onto
+ * the `<interactive>` with its other attributes ({@link applyPlaceholderAttrs});
+ * the slate states no aspect of its own, so PreTeXt gives it the interactive's
+ * and the one slate fills the frame.
+ *
+ * `scriptContent` replaces the CDATA section with something that stands for
+ * the same text — the `<xi:include parse="text"/>` a multi-file project uses.
+ */
+function wrapJsInteractive(
+  exercise: Exercise,
+  assets: readonly Asset[],
+  scriptContent: string = scriptCdata(exercise.source.trim()),
+): string {
+  const own = exercise.attrs ?? {};
+  const passed: Record<string, string> = { platform: "javascript" };
+  for (const [name, value] of Object.entries(own)) {
+    if (JS_INTERACTIVE_OWN_ATTRS.includes(name) || JS_INTERACTIVE_UNSTORED_ATTRS.includes(name)) continue;
+    if (value.trim()) passed[name] = value;
+  }
+  const files = jsInteractiveFiles(own, assets);
+  if (files.source.length) passed.source = files.source.join(" ");
+  if (files.css.length) passed.css = files.css.join(" ");
+  const missing = files.missing.map((ref) => `<!-- missing file: ${ref} -->\n`).join("");
+  const surface = jsSurface(own);
+  const slate =
+    surface === "none"
+      ? ""
+      : `<slate xml:id="${escapeAttribute(jsSlateId(exercise.ref))}" surface="${surface}"/>\n`;
+  const type = own["script-type"]?.trim() ? ` type="${escapeAttribute(own["script-type"].trim())}"` : "";
+  return (
+    `<interactive${attributePairs(exercise.ref, passed)}>\n` +
+    missing +
+    slate +
+    `<script${type}>${scriptContent}</script>\n` +
+    `</interactive>`
+  );
+}
+
+/**
  * The `<interactive>`'s attributes: the platform, PreTeXt's `responsive`
  * resize behavior, then the record's `attrs` less `aspect`.
  *
@@ -3771,6 +3868,10 @@ function resolveExerciseRef(
   // section: nothing in it is a placeholder, whatever it looks like.
   if (exercise.sourceFormat === "doenetml") {
     return wrapExerciseSource(exercise, tag, sink && includeDoenetFile(sink, exercise));
+  }
+  // Likewise a JavaScript interactive's script.
+  if (exercise.sourceFormat === "javascript") {
+    return wrapExerciseSource(exercise, tag, sink && includeInteractiveFile(sink, exercise), pools.assets);
   }
 
   const nextAncestors = new Set(ancestors).add(ref);
@@ -4106,6 +4207,20 @@ function includeDoenetFile(sink: SourceFileSink, exercise: Exercise): string | u
 }
 
 /**
+ * Put a JavaScript interactive's script in `interactives/<ref>.js`, exactly as
+ * typed, and return the `<xi:include parse="text"/>` that reads it back as the
+ * `<script>`'s text. Undefined (so the caller writes CDATA) when the ref is no
+ * filename.
+ */
+function includeInteractiveFile(sink: SourceFileSink, exercise: Exercise): string | undefined {
+  if (!isValidRef(exercise.ref)) return undefined;
+  const path = `${INTERACTIVE_SOURCE_DIR}/${exercise.ref}.js`;
+  return writeSourceFile(sink, path, exercise.source.trim())
+    ? `<xi:include href="${path}" parse="text"/>`
+    : undefined;
+}
+
+/**
  * Put a generated asset's source in `<generator>/<ref>.<ext>` and return the
  * `<xi:include>` that goes inside the generator's element in its place. A text
  * source (TikZ, Asymptote, Sage) is the buffer as typed, with none of the
@@ -4309,7 +4424,10 @@ export function assembleExercisePreviewSource(
   docinfo: string,
   lang?: string,
 ): string {
-  const body = resolveExerciseRef(exerciseRef, pools, new Set());
+  // A JavaScript interactive is only ever placed bare.
+  const record = pools.exercises.find((e) => e.ref === exerciseRef);
+  const tag: ExercisePlacementTag = record?.sourceFormat === "javascript" ? "interactive" : "exercise";
+  const body = resolveExerciseRef(exerciseRef, pools, new Set(), tag);
   return wrapInPretextDocument(
     `<article>\n<title>${EXERCISE_PREVIEW_TITLE}</title>\n${body}\n</article>`,
     docinfo,

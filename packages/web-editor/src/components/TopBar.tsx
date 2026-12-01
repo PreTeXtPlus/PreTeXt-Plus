@@ -113,6 +113,7 @@ export interface TopBarProps {
   onOpenAssets?: () => void;
   onOpenSnippets?: () => void;
   onOpenExercises?: () => void;
+  onOpenInteractives?: () => void;
   onShowFullSource: () => void;
   onOpenFindInProject?: () => void;
   hideAssets?: boolean;
@@ -187,6 +188,7 @@ const TopBar = (props: TopBarProps) => {
       onOpenSnippets: props.onOpenSnippets,
       hideSnippets: props.hideSnippets,
       onOpenExercises: props.onOpenExercises,
+      onOpenInteractives: props.onOpenInteractives,
       hideExercises: props.hideExercises,
       onShowFullSource: props.onShowFullSource,
     }),
@@ -247,6 +249,7 @@ const TopBar = (props: TopBarProps) => {
           onOpenAssets={props.onOpenAssets}
           onOpenSnippets={props.onOpenSnippets}
           onOpenExercises={props.onOpenExercises}
+          onOpenInteractives={props.onOpenInteractives}
           onOpenFindInProject={props.onOpenFindInProject}
           isFindingInFile={state.isFindingInFile}
           onSwitchToFindInProject={

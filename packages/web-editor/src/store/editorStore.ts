@@ -319,7 +319,7 @@ type ModalKey =
 export type CreateRequest =
   | { kind: "division"; parentXmlId: string | null }
   | { kind: "snippet"; resolveRef?: string }
-  | { kind: "exercise"; resolveRef?: string }
+  | { kind: "exercise"; resolveRef?: string; interactive?: boolean }
   | { kind: "asset"; resolveRef?: string; replaceRef?: string }
   | { kind: "duplicate"; of: OpenItem };
 
@@ -353,7 +353,7 @@ export const selectOpenDivisionId = (s: {
  * project-wide find/replace panel, which shares the explorer's slot rather
  * than docking beside it.
  */
-export type ExplorerView = "toc" | "snippets" | "exercises" | "assets" | "find";
+export type ExplorerView = "toc" | "snippets" | "exercises" | "interactives" | "assets" | "find";
 
 /**
  * All callbacks wired by Editors.tsx that deep components need to call.
@@ -848,8 +848,14 @@ const noCreation = {
 const drawerOpenByDefault = (
   item: OpenItem,
   projectAssets: readonly Asset[] | undefined,
+  projectExercises?: readonly Exercise[],
 ): boolean => {
   if (item.kind === "division") return false;
+  // An interactive's script is what the author is there to edit, as an
+  // authored image's source is.
+  if (item.kind === "exercise") {
+    return projectExercises?.find((e) => e.ref === item.ref)?.sourceFormat !== "javascript";
+  }
   if (item.kind !== "asset") return true;
   const asset = projectAssets?.find((a) => a.ref === item.ref);
   return asset ? !!asset.isFile : true;
@@ -869,7 +875,8 @@ const openItemState = (
   s: Pick<
     EditorStoreState,
     "openItem" | "openTabs" | "creating" | "isSettingsDrawerOpen" | "projectAssets"
-  >,
+  > &
+    Partial<Pick<EditorStoreState, "projectExercises">>,
   item: OpenItem,
   byAuthor = true,
 ): Partial<EditorStoreState> => {
@@ -884,7 +891,7 @@ const openItemState = (
     // The item itself, not its tab: `openItem` names what is open, nothing more.
     openItem: { kind: item.kind, ref: item.ref },
     openTabs,
-    isSettingsDrawerOpen: remembered ?? drawerOpenByDefault(item, s.projectAssets),
+    isSettingsDrawerOpen: remembered ?? drawerOpenByDefault(item, s.projectAssets, s.projectExercises),
     ...leaveCreation,
   };
 };

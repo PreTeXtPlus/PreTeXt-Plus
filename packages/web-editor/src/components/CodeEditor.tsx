@@ -269,6 +269,7 @@ const FORMAT_LABELS: Record<EditorLanguage, string> = {
   tex: "TeX",
   asymptote: "Asymptote",
   python: "Sage",
+  javascript: "JavaScript",
   raw: "Raw text",
 };
 

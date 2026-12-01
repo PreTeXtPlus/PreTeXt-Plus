@@ -6,7 +6,8 @@ import { buildProjectSnippetView } from "../snippetView";
 import { buildProjectExerciseView } from "../exerciseView";
 import { useEditorStore } from "../store/hooks";
 import type { EditorTarget } from "./editorTarget";
-import { AssetsIcon, CaretIcon, ExercisesIcon, GearIcon, SnippetsIcon, TocIcon } from "./icons";
+import { AssetsIcon, CaretIcon, ExercisesIcon, GearIcon, InteractivesIcon, SnippetsIcon, TocIcon } from "./icons";
+import { isInteractive } from "../interactives";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
 import { useDivisionActions } from "./toc/useDivisionActions";
 import { findDivisionPlacement } from "./toc/divisionActions";
@@ -23,6 +24,8 @@ export interface EditorTargetBarProps {
   onSaveSnippet: (snippet: Snippet, prevRef: string) => Promise<void>;
   /** Persist an exercise metadata edit — see `ExerciseSettings`' `onSave`. */
   onSaveExercise: (exercise: Exercise, prevRef: string) => Promise<void>;
+  /** Store a file an interactive loads — see `ExerciseSettings`' `onUploadFile`. */
+  onUploadInteractiveFile?: (file: File, title: string, ref: string) => Promise<Asset>;
   /** Persist an asset metadata edit — see `AssetSettings`' `onSave`. */
   onSaveAsset: (asset: Asset, prevRef: string) => Promise<void>;
   /** Offer "Replace image…", which opens the "Replace asset" form. */
@@ -37,19 +40,26 @@ const KIND_LABELS: Record<EditorTarget["kind"], string> = {
 };
 
 /** The explorer rail's icons, drawn at bar size. */
-export const KindIcon = ({ kind }: { kind: EditorTarget["kind"] }) => {
+export const KindIcon = ({
+  kind,
+  interactive,
+}: {
+  kind: EditorTarget["kind"];
+  /** The record is an interactive, which the exercise pool also holds. */
+  interactive?: boolean;
+}) => {
   const Icon =
     kind === "division"
       ? TocIcon
       : kind === "snippet"
         ? SnippetsIcon
         : kind === "exercise"
-          ? ExercisesIcon
+          ? interactive ? InteractivesIcon : ExercisesIcon
           : AssetsIcon;
   return (
     <span
       className="inline-flex shrink-0 text-slate-500 [&>svg]:w-6 [&>svg]:h-6"
-      title={KIND_LABELS[kind]}
+      title={interactive ? "Interactive" : KIND_LABELS[kind]}
     >
       <Icon />
     </span>
@@ -76,6 +86,7 @@ const EditorTargetBar = ({
   onSaveSnippet,
   onSaveExercise,
   onSaveAsset,
+  onUploadInteractiveFile,
   canReplaceAsset,
 }: EditorTargetBarProps) => {
   const startCreate = useEditorStore((s) => s.startCreate);
@@ -135,6 +146,8 @@ const EditorTargetBar = ({
   const showPanel = canToggleDrawer && isOpen;
 
   const toggle = () => setSettingsDrawerOpen(!isOpen);
+  const targetLabel =
+    target.kind === "exercise" && isInteractive(target.exercise) ? "Interactive" : KIND_LABELS[target.kind];
 
   let title: string;
   let id: string;
@@ -170,7 +183,7 @@ const EditorTargetBar = ({
         data-testid="editor-target-bar"
         className="flex items-center gap-2 h-9 px-2 bg-[#f5f6f8] border-b border-[#dde0e6] select-none"
       >
-        <KindIcon kind={target.kind} />
+        <KindIcon kind={target.kind} interactive={target.kind === "exercise" && isInteractive(target.exercise)} />
         <span
           data-testid="editor-target-title"
           className={clsx(
@@ -202,7 +215,7 @@ const EditorTargetBar = ({
             onClick={toggle}
             aria-expanded={isOpen}
             aria-controls="editor-settings-drawer"
-            aria-label={isOpen ? "Close settings" : `${KIND_LABELS[target.kind]} settings`}
+            aria-label={isOpen ? "Close settings" : `${targetLabel} settings`}
             title={isOpen ? "Hide settings (Esc)" : `Show ${KIND_LABELS[target.kind].toLowerCase()} settings`}
           >
             <GearIcon />
@@ -216,7 +229,7 @@ const EditorTargetBar = ({
           id="editor-settings-drawer"
           data-testid="settings-drawer"
           role="region"
-          aria-label={`${KIND_LABELS[target.kind]} settings`}
+          aria-label={`${targetLabel} settings`}
           className="flex flex-col max-h-[60vh] bg-[#e9ecf1] border-b border-slate-300 shadow-[inset_0_2px_4px_rgba(15,23,42,0.06)]"
         >
           <div className="min-h-0 overflow-y-auto pt-3 pb-2 px-3">
@@ -246,6 +259,7 @@ const EditorTargetBar = ({
                 exercise={target.exercise}
                 embedFormat={embedFormat}
                 onSave={onSaveExercise}
+                onUploadFile={onUploadInteractiveFile}
                 readOnly={readOnly}
               />
             )}

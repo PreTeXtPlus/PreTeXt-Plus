@@ -14,6 +14,7 @@
 import type { Asset } from "./types/editor";
 import type { Division } from "./types/sections";
 import { parseAssetRefs } from "./sectionUtils";
+import { isSupportFile } from "./interactives";
 
 /**
  * The reconciliation state of one asset reference:
@@ -67,9 +68,12 @@ export function buildProjectAssetView(
   }
 
   // 2. Project assets not referenced anywhere yet — "unused".
+  //    Not a script or stylesheet an interactive loads: that is a file, but
+  //    nothing a `<plus:image>` places, and its interactive's settings list it.
   for (const asset of assets) {
     if (!asset.ref) continue;
     if (seen.has(asset.ref)) continue;
+    if (isSupportFile(asset)) continue;
     seen.add(asset.ref);
     rows.push({
       ref: asset.ref,
