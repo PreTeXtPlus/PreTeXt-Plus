@@ -1,5 +1,5 @@
 # One piece of a project's content: a division of the document, a snippet, an
-# exercise, or an asset. `kind` says which.
+# exercise, an interactive, or an asset. `kind` says which.
 #
 # They share a table because they share almost everything that matters: every
 # one is named by a `ref` that a `<plus:* ref="..."/>` placeholder elsewhere in
@@ -42,14 +42,21 @@ class Content < ApplicationRecord
   # scopes: false because the generated scopes would be singular (`division`,
   # `file_asset`); the plural ones below read better at every call site and
   # include the one grouping the enum cannot express, `assets`.
-  enum :kind, { division: 0, snippet: 1, file_asset: 2, authored_asset: 3, exercise: 4 },
+  enum :kind, { division: 0, snippet: 1, file_asset: 2, authored_asset: 3, exercise: 4, interactive: 5 },
     scopes: false, validate: true
 
   ASSET_KINDS = %w[ file_asset authored_asset ].freeze
+  # The kinds an exercise-like placeholder (<plus:exercise>, <plus:project>,
+  # <plus:interactive>, ...) resolves against. They travel together, as the
+  # two asset kinds do: one collection in the editor, in the project's JSON and
+  # in the collaborative document, where both are "exercise".
+  EXERCISE_POOL_KINDS = %w[ exercise interactive ].freeze
 
   scope :divisions, -> { where(kind: :division) }
   scope :snippets, -> { where(kind: :snippet) }
   scope :exercises, -> { where(kind: :exercise) }
+  scope :interactives, -> { where(kind: :interactive) }
+  scope :exercise_pool, -> { where(kind: EXERCISE_POOL_KINDS) }
   scope :assets, -> { where(kind: ASSET_KINDS) }
 
   # The format of `source`, which decides how it is edited and how it reaches the
@@ -59,7 +66,8 @@ class Content < ApplicationRecord
   # makes it a generated asset (Content::GeneratedAssetBehavior::FORMATS). A key
   # added for a generator is the web-editor's id for it. A snippet may also be
   # `raw`: verbatim text, inserted into the assembled document as CDATA.
-  enum :source_format, { pretext: 0, latex: 1, markdown: 2, prefigure: 3, tikz: 4, asymptote: 5, sageplot: 6, doenetml: 7, raw: 8 },
+  # `doenetml` and `javascript` are the variants of an interactive (see INTERACTIVE_FORMATS).
+  enum :source_format, { pretext: 0, latex: 1, markdown: 2, prefigure: 3, tikz: 4, asymptote: 5, sageplot: 6, doenetml: 7, raw: 8, javascript: 9 },
     default: :pretext, suffix: true, validate: true
 
   # Every line of a source ends in a single "\n", whatever it was written or
@@ -88,13 +96,42 @@ class Content < ApplicationRecord
   # An exercise is stored like a division: `source` is its body -- the children
   # of its <exercise> -- and the element itself (xml:id and label from `ref`,
   # <title> from `title`, the rest from `attrs`) is built when the project is
-  # assembled. The designer that edits it writes PreTeXt only. A Doenet
-  # activity (`doenetml`) is DoenetML instead, edited in Doenet's editor, and
-  # its `attrs` are the <interactive>'s (docs/doenet-plan.md).
-  EXERCISE_FORMATS = %w[ pretext doenetml ].freeze
+  # assembled. The designer that edits it writes PreTeXt only.
+  EXERCISE_FORMATS = %w[ pretext ].freeze
   validates :source_format, inclusion: { in: EXERCISE_FORMATS }, if: :exercise?
+
+  # An interactive is something PreTeXt runs in a frame of its own, and its
+  # `source_format` is which variant: `doenetml`, a Doenet activity edited in
+  # Doenet's editor (docs/doenet-plan.md), or `javascript`, a script the author
+  # wrote, which assembly places as an <interactive platform="javascript">
+  # around a <slate> and the script (docs/interactives-plan.md). Its `attrs` are
+  # the <interactive>'s, plus the variant's own.
+  #
+  # An interactive is not an exercise, though one may be *placed* as one: a
+  # <plus:exercise> naming a Doenet activity wraps it in an <exercise>, and a
+  # <plus:interactive> places it bare. That is the placement's choice, so the
+  # record is the same either way.
+  INTERACTIVE_FORMATS = %w[ doenetml javascript ].freeze
+  validates :source_format, inclusion: { in: INTERACTIVE_FORMATS }, if: :interactive?
+
+  # Which of the two a record of the exercise pool is follows from its format,
+  # so nothing that writes one has to say: not the editor, not a tab opened
+  # before interactives were a kind, not the collaborative document's
+  # projection, not an import. A Doenet activity sent as an exercise is stored
+  # as the interactive it is.
+  before_validation :take_kind_from_format, if: -> { exercise? || interactive? }
+
+  def self.exercise_pool_kind_for(source_format)
+    INTERACTIVE_FORMATS.include?(source_format.to_s) ? "interactive" : "exercise"
+  end
 
   def asset?
     file_asset? || authored_asset?
+  end
+
+  private
+
+  def take_kind_from_format
+    self.kind = self.class.exercise_pool_kind_for(source_format)
   end
 end

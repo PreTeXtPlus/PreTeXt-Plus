@@ -85,6 +85,16 @@ export const ExercisesIcon = () => (
   </RailIcon>
 );
 
+/** Interactives: a code window. */
+export const InteractivesIcon = () => (
+  <RailIcon>
+    <path d="M3 5.6C3 5.26863 3.26863 5 3.6 5H20.4C20.7314 5 21 5.26863 21 5.6V18.4C21 18.7314 20.7314 19 20.4 19H3.6C3.26863 19 3 18.7314 3 18.4V5.6Z" />
+    <path d="M9.5 10L7 12.5L9.5 15" />
+    <path d="M14.5 10L17 12.5L14.5 15" />
+    <path d="M12.75 9.5L11.25 15.5" />
+  </RailIcon>
+);
+
 export const AssetsIcon = () => (
   <RailIcon>
     <path d="M21 3.6V20.4C21 20.7314 20.7314 21 20.4 21H3.6C3.26863 21 3 20.7314 3 20.4V3.6C3 3.26863 3.26863 3 3.6 3H20.4C20.7314 3 21 3.26863 21 3.6Z" />

@@ -4,10 +4,10 @@ export type SourceFormat = "pretext" | "latex" | "markdown";
 /**
  * What the code editor treats a buffer as: a prose {@link SourceFormat}, or a
  * drawing language — TeX, Asymptote, Python (Sage) — of a generated asset whose
- * source is not PreTeXt. Only the code editor and its menus deal in this;
+ * source is not PreTeXt, or the JavaScript of an interactive. Only the code editor and its menus deal in this;
  * everything else is about a record's format.
  */
-export type EditorLanguage = SnippetSourceFormat | "tex" | "asymptote" | "python";
+export type EditorLanguage = SnippetSourceFormat | "tex" | "asymptote" | "python" | "javascript";
 
 /**
  * The format of a snippet's source: a prose {@link SourceFormat}, or `raw` --
@@ -183,15 +183,22 @@ export interface Snippet {
 }
 
 /**
- * What an exercise record's `source` is written in: PreTeXt (the children of
- * its `<exercise>`, written by the exercise designer) or DoenetML (a Doenet
- * activity, edited in Doenet's editor — see `src/doenet/`). Absent means
- * PreTeXt, so every record stored before the field existed reads as before.
+ * What a record of the exercise pool is written in, which also says what it
+ * is. `pretext` (or absent, as on every record stored before the field) is an
+ * exercise: the children of its `<exercise>`, written by the exercise designer.
+ * The others are the variants of an *interactive* (see `src/interactives/`,
+ * `isInteractive`): `doenetml`, a Doenet activity edited in Doenet's editor
+ * (`src/doenet/`), and `javascript`, a script edited in the code editor. The
+ * host stores an interactive as a kind of its own, told from this field.
  */
-export type ExerciseSourceFormat = "pretext" | "doenetml";
+export type ExerciseSourceFormat = "pretext" | "doenetml" | "javascript";
 
 /**
- * An interactive exercise owned by a single project, placed wherever it's
+ * A record of the exercise pool: an exercise, or an interactive (by its
+ * {@link ExerciseSourceFormat}). The two share a pool, and so this type,
+ * because the same placeholders resolve against both.
+ *
+ * An exercise is owned by a single project and placed wherever it's
  * referenced by `<plus:exercise ref="..."/>`. Stored like a {@link Division}:
  * `source` is the exercise's *body* -- the children of its `<exercise>` -- and
  * the element itself is built from the record's fields when the project is

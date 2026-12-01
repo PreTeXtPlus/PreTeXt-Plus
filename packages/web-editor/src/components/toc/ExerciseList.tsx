@@ -1,10 +1,16 @@
 import clsx from "clsx";
-import { buildProjectExerciseView, type ExerciseRow } from "../../exerciseView";
+import { buildExerciseGroupView, type ExerciseRow, type ExerciseRowGroup } from "../../exerciseView";
 import { useEditorStore } from "../../store/hooks";
+import { isInteractive, isJsInteractive } from "../../interactives";
 
 export interface ExerciseListProps {
   /** Offer "Add one" when empty, which opens the new-exercise form in the editor pane. */
   canCreate?: boolean;
+  /**
+   * Which of the pool's records to list: the exercises (the default) — with
+   * any interactive the document places as one — or the interactives.
+   */
+  group?: ExerciseRowGroup;
 }
 
 /**
@@ -13,17 +19,19 @@ export interface ExerciseListProps {
  * title bar carries its settings; a placeholder with no exercise behind it opens
  * the "Link exercise" form in the editor pane instead, having no source to open.
  */
-const ExerciseList = ({ canCreate }: ExerciseListProps) => {
+const ExerciseList = ({ canCreate, group = "exercises" }: ExerciseListProps) => {
+  const isInteractives = group === "interactives";
+  const noun = isInteractives ? "interactive" : "exercise";
   const divisions = useEditorStore((s) => s.divisions);
   const projectExercises = useEditorStore((s) => s.projectExercises) ?? [];
   const openItem = useEditorStore((s) => s.openItem);
   const openExercise = useEditorStore((s) => s.openExercise);
   const startCreate = useEditorStore((s) => s.startCreate);
   const resolveExercise = (ref: string) =>
-    startCreate({ kind: "exercise", resolveRef: ref });
+    startCreate({ kind: "exercise", resolveRef: ref, interactive: isInteractives });
 
   // ── Joined exercise view — placeholders + project exercises, with status ───────
-  const exerciseView = buildProjectExerciseView(divisions, projectExercises);
+  const exerciseView = buildExerciseGroupView(divisions, projectExercises, group);
 
   const openExerciseRow = (row: ExerciseRow) =>
     row.status === "unlinked"
@@ -35,12 +43,12 @@ const ExerciseList = ({ canCreate }: ExerciseListProps) => {
       <div className="overflow-y-auto flex-1 min-h-0">
         {exerciseView.length === 0 ? (
           <p className="m-0 py-2 px-3 text-slate-400 text-[0.78rem]">
-            No exercises in this project yet.{" "}
+            No {noun}s in this project yet.{" "}
             {canCreate && (
               <button
                 type="button"
                 className="bg-transparent border-none text-blue-600 cursor-pointer font-[inherit] text-[0.78rem] p-0 hover:underline"
-                onClick={() => startCreate({ kind: "exercise" })}
+                onClick={() => startCreate({ kind: "exercise", interactive: isInteractives })}
               >
                 Add one
               </button>
@@ -55,7 +63,7 @@ const ExerciseList = ({ canCreate }: ExerciseListProps) => {
               return (
                 <li
                   key={row.ref}
-                  data-testid={`exercise-row-${row.ref}`}
+                  data-testid={`${noun}-row-${row.ref}`}
                   className={clsx(
                     "flex items-center gap-1.5 py-[3px] pr-1.5 pl-4 min-h-7 border-l-[3px]",
                     isOpen
@@ -66,12 +74,13 @@ const ExerciseList = ({ canCreate }: ExerciseListProps) => {
                   <span
                     className={clsx(
                       "inline-flex items-center justify-center w-[30px] h-[30px] cursor-pointer text-[0.85rem] rounded bg-[#eef2f7] text-slate-400",
+                      isInteractive(row.exercise) && "text-[0.62rem] font-bold",
                       isUnlinked && "bg-amber-100 text-amber-700",
                     )}
                     onClick={() => openExerciseRow(row)}
                     aria-hidden="true"
                   >
-                    {isUnlinked ? "⚠" : "?"}
+                    {isUnlinked ? "⚠" : isJsInteractive(row.exercise) ? "JS" : isInteractive(row.exercise) ? "DN" : "?"}
                   </span>
                   <button
                     type="button"
@@ -80,8 +89,8 @@ const ExerciseList = ({ canCreate }: ExerciseListProps) => {
                     aria-current={isOpen ? "true" : undefined}
                     title={
                       isUnlinked
-                        ? "Missing — the document uses this exercise, but it doesn't exist yet. Click to create it."
-                        : "Open exercise"
+                        ? `Missing — the document uses this ${noun}, but it doesn't exist yet. Click to create it.`
+                        : `Open ${noun}`
                     }
                   >
                     {/* A titled exercise reads like an asset row: its title,
@@ -109,7 +118,7 @@ const ExerciseList = ({ canCreate }: ExerciseListProps) => {
                       )}
                     >
                       {isUnlinked
-                        ? `${row.ref} — missing exercise`
+                        ? `${row.ref} — missing ${noun}`
                         : row.status === "unused"
                           ? `${row.ref} — not used yet`
                           : row.ref}

@@ -116,6 +116,7 @@ import { assetWrapperLines } from "../assetTransforms";
 import ExerciseDesigner, { type ExerciseSourceValue } from "../exerciseDesigner/ExerciseDesigner";
 import DoenetEditorPane from "./DoenetEditorPane";
 import { effectiveDoenetmlVersion } from "../doenet";
+import { isJsInteractive } from "../interactives";
 import { newRecordId } from "../recordId";
 import type { ConversionShare, ImportEngine } from "@pretextbook/import/react";
 import { takenImportIds } from "../importConvert";
@@ -1027,6 +1028,8 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const editorLanguage: EditorLanguage =
     (editorTarget?.kind === "asset" ? generatorFor(editorTarget.asset.sourceFormat)?.language : undefined) ??
     (editorTarget?.kind === "snippet" && editorTarget.snippet.sourceFormat === "raw" ? "raw" : undefined) ??
+    // An interactive's script is the one exercise-pool record edited as text.
+    (editorTarget?.kind === "exercise" && isJsInteractive(editorTarget.exercise) ? "javascript" : undefined) ??
     editorFormat;
 
   // ── Cross-division preview sync ──────────────────────────────────────────
@@ -1539,6 +1542,20 @@ const EditorsInner = (props: EditorsInnerProps) => {
   };
 
   /**
+   * A file a JavaScript interactive loads, stored as a file asset like an
+   * uploaded image — but not opened: it is listed in the interactive's
+   * settings, which is where it was added from.
+   */
+  const onAssetUpload = props.onAssetUpload;
+  const uploadInteractiveFile = onAssetUpload
+    ? async (file: File, title: string, ref: string): Promise<Asset> => {
+        const asset = await onAssetUpload(file, title, ref);
+        handleAssetAdded(asset);
+        return asset;
+      }
+    : undefined;
+
+  /**
    * A browser render of a generated asset, for the host to store. Nothing is
    * written until the host has stored it, so a failed upload leaves the asset
    * describing the picture it really has; the rejection goes back to the
@@ -1760,6 +1777,8 @@ const EditorsInner = (props: EditorsInnerProps) => {
       renameExerciseRefEverywhere(request.resolveRef, exercise.ref);
     }
     openExercise(exercise.ref);
+    // An interactive opens on its script; show its embed code this once.
+    if (isJsInteractive(exercise)) setSettingsDrawerOpen(true);
   };
 
   const handleAssetCreated = async (
@@ -2160,7 +2179,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
     const { openItem } = storeApi.getState();
     if (
       (resetsAssets && openItem.kind === "asset") ||
-      (resetsSnippets && openItem.kind === "snippet")
+      (resetsSnippets && openItem.kind === "snippet") ||
+      // An interactive's script is typed in the code editor, as a snippet is.
+      (resetsExercises && openItem.kind === "exercise")
     ) {
       codeEditorRef.current?.flushPendingChange();
     }
@@ -2568,6 +2589,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const activeExercise =
     editorTarget?.kind === "exercise" ? editorTarget.exercise : null;
   const isDoenetOpen = activeExercise?.sourceFormat === "doenetml";
+  // A JavaScript interactive is edited as text, in the code editor, and
+  // previewed like an exercise: on its own in a plain article.
+  const isJsInteractiveOpen = isJsInteractive(activeExercise);
   const exercisePreviewContent = useMemo(
     () =>
       showLivePreview && activeExercise && !isDoenetOpen
@@ -2771,7 +2795,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
       ? { kind: "snippet" as const, ref: editorTarget.snippet.ref }
       : editorTarget?.kind === "asset"
         ? { kind: "asset" as const, ref: editorTarget.asset.ref ?? "" }
-        : null;
+        : editorTarget?.kind === "exercise" && isJsInteractive(editorTarget.exercise)
+          ? { kind: "exercise" as const, ref: editorTarget.exercise.ref }
+          : null;
   const activeCollabText = !bridge || !editorTarget
     ? undefined
     : openRecord
@@ -2786,8 +2812,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
   // open when it was typed — not on whatever `openItem` says by then.
   const handleEditorChange = (content: string | undefined) => {
     // An exercise is edited in the designer; the code editor, hidden behind
-    // it, has nothing of the exercise's to deliver.
-    if (editorTarget?.kind === "exercise") return;
+    // it, has nothing of the exercise's to deliver. (An interactive's script
+    // is an `openRecord`, typed here.)
+    if (editorTarget?.kind === "exercise" && !openRecord) return;
     if (openRecord) applyRecordSourceChange(openRecord.kind, openRecord.ref, content);
     else handleDivisionContentChange(content);
   };
@@ -2816,6 +2843,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const onOpenExercises =
     props.projectExercises !== undefined && editorFormat === "pretext"
       ? () => startCreate({ kind: "exercise" })
+      : undefined;
+  const onOpenInteractives =
+    props.projectExercises !== undefined && editorFormat === "pretext"
+      ? () => startCreate({ kind: "exercise", interactive: true })
       : undefined;
   const onShowFullSource = () => openModal("isFullSourceOpen");
 
@@ -2851,7 +2882,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       }
       onChange={handleEditorChange}
       onRebuild={
-        (canPreview && (isDivisionOpen || activeSnippet)) || manualAssetOpen
+        (canPreview && (isDivisionOpen || activeSnippet || isJsInteractiveOpen)) || manualAssetOpen
           ? triggerRebuild
           : undefined
       }
@@ -2921,13 +2952,14 @@ const EditorsInner = (props: EditorsInnerProps) => {
           onSaveSnippet={(snippet, prevRef) => saveRecord("snippet", snippet, prevRef)}
           onSaveExercise={(exercise, prevRef) => saveRecord("exercise", exercise, prevRef)}
           onSaveAsset={(asset, prevRef) => saveRecord("asset", asset, prevRef)}
+          onUploadInteractiveFile={uploadInteractiveFile}
           canReplaceAsset={canReplaceAsset}
         />
         {/* An exercise is edited in the designer, not as text — or, for a
             Doenet activity, in Doenet's own editor. The code editor stays
             mounted (hidden) beneath it, as under a creation form, so
             returning to a division finds its buffer intact. */}
-        {activeExercise &&
+        {activeExercise && !isJsInteractiveOpen &&
           (activeExercise.sourceFormat === "doenetml" ? (
             <DoenetEditorPane
               key={editorKey}
@@ -2946,7 +2978,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
               readOnly={props.readOnly}
             />
           ))}
-        <div className={clsx("flex flex-col flex-1 min-h-0 relative", activeExercise && "hidden")}>
+        <div className={clsx("flex flex-col flex-1 min-h-0 relative", activeExercise && !isJsInteractiveOpen && "hidden")}>
           {codeEditor}
         </div>
       </div>
@@ -3204,6 +3236,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         onOpenAssets={onOpenAssets}
         onOpenSnippets={onOpenSnippets}
         onOpenExercises={onOpenExercises}
+        onOpenInteractives={onOpenInteractives}
         onShowFullSource={onShowFullSource}
         onOpenFindInProject={handleOpenFindPanel}
         hideAssets={props.hideAssets}

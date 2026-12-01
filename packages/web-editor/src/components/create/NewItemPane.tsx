@@ -10,6 +10,7 @@ import { SettingsActions, SettingsNote } from "../settings/settingsUi";
 import NewSnippetForm from "./NewSnippetForm";
 import NewAssetForm from "./NewAssetForm";
 import NewExerciseForm from "./NewExerciseForm";
+import NewInteractiveForm from "./NewInteractiveForm";
 import DuplicateForm, { type DuplicateFields } from "./DuplicateForm";
 
 export interface NewItemPaneProps {
@@ -52,7 +53,9 @@ const heading = (request: CreateRequest): string => {
     case "snippet":
       return request.resolveRef ? "Add missing snippet" : "New snippet";
     case "exercise":
-      return request.resolveRef ? "Add missing exercise" : "New exercise";
+      return request.interactive
+        ? "New interactive"
+        : request.resolveRef ? "Add missing exercise" : "New exercise";
     case "asset":
       return request.replaceRef
         ? "Replace image"
@@ -208,6 +211,15 @@ const NewItemPane = ({
         {removeUnlinked}
       </>
     );
+  } else if (creating.kind === "exercise" && creating.interactive) {
+    body = (
+      <NewInteractiveForm
+        onCreate={onCreateExercise}
+        onCreated={(exercise) => onExerciseCreated(exercise, creating)}
+        onCancel={cancelCreate}
+        onBusyChange={setIsBusy}
+      />
+    );
   } else if (creating.kind === "exercise") {
     body = (
       <>
@@ -261,7 +273,10 @@ const NewItemPane = ({
   return (
     <div className="flex flex-col flex-1 h-full min-h-0" data-testid="new-item-pane">
       <div className="flex items-center gap-2 h-9 px-2 shrink-0 bg-[#f5f6f8] border-b border-[#dde0e6] select-none">
-        <KindIcon kind={creating.kind === "duplicate" ? creating.of.kind : creating.kind} />
+        <KindIcon
+          kind={creating.kind === "duplicate" ? creating.of.kind : creating.kind}
+          interactive={creating.kind === "exercise" && creating.interactive}
+        />
         <span
           data-testid="new-item-heading"
           className="text-[0.85rem] font-semibold text-slate-800 whitespace-nowrap"

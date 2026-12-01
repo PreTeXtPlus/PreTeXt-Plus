@@ -44,6 +44,13 @@ class ProjectDocProjection
     "asset" => { map: "assets", collection: :assets_attributes, ref_key: "ref" }
   }.freeze
 
+  # What the document calls a row of each kind that it has its own word for.
+  DOCUMENT_KINDS = {
+    "file_asset" => "asset",
+    "authored_asset" => "asset",
+    "interactive" => "exercise"
+  }.freeze
+
   # Where a row whose ref is wanted by another record waits while the two trade
   # places (see #free_refs!). Matches REF_REGEX, so the row stays valid there.
   def self.parking_ref(id)
@@ -157,10 +164,11 @@ class ProjectDocProjection
   end
 
   # Every row the project has, by id: its ref, and its kind in the document's
-  # vocabulary (both asset kinds are "asset" there).
+  # vocabulary (both asset kinds are "asset" there, and an interactive is in
+  # the exercises map with the exercises).
   def existing_rows
     @project.contents.pluck(:id, :ref, :kind).to_h do |id, ref, kind|
-      [ id.to_s, { ref: ref, kind: Content::ASSET_KINDS.include?(kind) ? "asset" : kind } ]
+      [ id.to_s, { ref: ref, kind: DOCUMENT_KINDS.fetch(kind, kind) } ]
     end
   end
 

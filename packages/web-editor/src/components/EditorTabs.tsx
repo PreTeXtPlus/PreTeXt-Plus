@@ -3,6 +3,7 @@ import type { OpenItem } from "../store/editorStore";
 import { sameOpenItem } from "../store/editorStore";
 import type { EditorTarget } from "./editorTarget";
 import { KindIcon } from "./EditorTargetBar";
+import { isInteractive } from "../interactives";
 import { CloseIcon } from "./icons";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
 
@@ -92,7 +93,10 @@ const EditorTabs = ({ tabs, active, onSelect, onClose }: EditorTabsProps) => {
             title={label}
           >
             <span className="[&>span>svg]:w-4 [&>span>svg]:h-4">
-              <KindIcon kind={item.kind} />
+              <KindIcon
+                kind={item.kind}
+                interactive={target.kind === "exercise" && isInteractive(target.exercise)}
+              />
             </span>
             <span
               className={clsx(

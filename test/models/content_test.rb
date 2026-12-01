@@ -296,6 +296,17 @@ class ContentTest < ActiveSupport::TestCase
     assert_nil asset.file_extension
   end
 
+  test "a script or stylesheet an interactive loads keeps its extension in the external directory" do
+    asset = contents(:image_one)
+
+    asset.attach_file(io: StringIO.new("const a = 1;\n"), filename: "Library.min.js", content_type: "text/javascript")
+    assert_equal "#{asset.ref}.js", asset.external_filename
+
+    asset.attach_file(io: StringIO.new("body { margin: 0 }\n"), filename: "library.css", content_type: "text/css")
+    assert_equal "#{asset.ref}.css", asset.external_filename
+    assert_not asset.thumbnailable?
+  end
+
   test "external_filename is ref.ext, ignoring the uploaded filename" do
     asset = contents(:image_one)
     asset.attach_file(
@@ -589,16 +600,55 @@ class ContentTest < ActiveSupport::TestCase
 
   # ---- exercises -----------------------------------------------------------
 
-  test "an exercise's source is PreTeXt or DoenetML, never a prose format" do
-    assert projects(:one).exercises.build(ref: "quiz", source: "<statement><p>Q</p></statement>").valid?
-    assert projects(:one).exercises.build(ref: "drag", source_format: :doenetml, source: "<p>Hi</p>").valid?
+  test "an exercise's source is PreTeXt, never a prose format" do
+    exercise = projects(:one).exercises.build(ref: "quiz", source: "<statement><p>Q</p></statement>")
+    assert exercise.valid?
+    assert exercise.exercise?
 
     exercise = projects(:one).exercises.build(ref: "quiz", source_format: :latex)
     assert_not exercise.valid?
     assert exercise.errors[:source_format].any?
   end
 
-  test "only an exercise may be DoenetML" do
+  # ---- interactives --------------------------------------------------------
+
+  test "a record of the exercise pool is an interactive when its format is one's" do
+    doenet = projects(:one).exercises.build(ref: "drag", source_format: :doenetml, source: "<p>Hi</p>")
+    assert doenet.valid?
+    assert doenet.interactive?
+
+    script = projects(:one).exercises.build(ref: "dots", source_format: :javascript,
+      source: "const c = document.querySelector('canvas');\r\n", attrs: { "surface" => "canvas" })
+    assert script.valid?
+    assert script.interactive?
+    assert_equal "const c = document.querySelector('canvas');\n", script.source
+
+    # Said outright, the kind still follows the format.
+    assert projects(:one).contents.build(kind: :interactive, ref: "plain").tap(&:valid?).exercise?
+    assert projects(:one).contents.build(kind: :exercise, ref: "act", source_format: :doenetml).tap(&:valid?).interactive?
+  end
+
+  test "an interactive is saved, found and updated through the project's exercises" do
+    project = projects(:one)
+    project.update!(exercises_attributes: [ { ref: "dots", source_format: "javascript", source: "1;" } ])
+    interactive = project.contents.find_by!(ref: "dots")
+    assert interactive.interactive?
+    assert_includes project.interactives, interactive
+    assert_includes project.exercises.reload, interactive
+
+    # An update names the row by id and need not repeat the format.
+    project.update!(exercises_attributes: [ { id: interactive.id, source: "2;" } ])
+    assert_equal "2;", interactive.reload.source
+    assert interactive.interactive?
+  end
+
+  test "a JavaScript interactive is nothing but an interactive" do
+    assert_not projects(:one).divisions.build(ref: "d", division_type: "section", source_format: :javascript).valid?
+    assert_not projects(:one).snippets.build(ref: "s", source_format: :javascript).valid?
+    assert_not projects(:one).assets.build(ref: "a", kind: :authored_asset, source_format: :javascript).valid?
+  end
+
+  test "only an interactive may be DoenetML" do
     assert_not projects(:one).divisions.build(ref: "d", division_type: "section", source_format: :doenetml).valid?
     assert_not projects(:one).snippets.build(ref: "s", source_format: :doenetml).valid?
     assert_not projects(:one).assets.build(ref: "a", kind: :authored_asset, source_format: :doenetml).valid?
