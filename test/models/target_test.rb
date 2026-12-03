@@ -607,4 +607,41 @@ class TargetTest < ActiveSupport::TestCase
 
     assert_empty Build.where(id: build_ids)
   end
+
+  test "turning on auto-build needs the owner to subscribe; turning it off does not" do
+    target = targets(:one_web)
+    assert_not target.update(auto_build: true)
+    assert_includes target.errors.full_messages, "Auto-build is a subscriber feature"
+
+    target.reload.update_column(:auto_build, true)
+    assert target.update(auto_build: false)
+
+    subscribed = projects(:team).targets.create!(name: "Auto", kind: "website")
+    assert subscribed.update(auto_build: true)
+  end
+
+  test "auto_build_due? needs an edit since the latest attempt and an idle project" do
+    project = projects(:team)
+    target = project.targets.create!(name: "Auto", kind: "website", auto_build: true)
+    project.update_column(:source_updated_at, 20.minutes.ago)
+    assert target.reload.auto_build_due?, "never built"
+
+    target.builds.create!(status: :failed, created_at: 30.minutes.ago)
+    assert target.reload.auto_build_due?, "failed before the latest edit"
+
+    project.update_column(:source_updated_at, 5.minutes.ago)
+    assert_not target.reload.auto_build_due?, "edited too recently"
+
+    project.update_column(:source_updated_at, 40.minutes.ago)
+    assert_not target.reload.auto_build_due?, "latest attempt is newer than the edit"
+  end
+
+  test "a copied project does not carry auto-build over" do
+    project = projects(:team)
+    project.targets.create!(name: "Auto", kind: "website", auto_build: true)
+
+    copy = project.full_dup(users(:one))
+
+    assert copy.targets.none?(&:auto_build?)
+  end
 end

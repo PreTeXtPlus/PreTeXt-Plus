@@ -196,4 +196,40 @@ module TargetsHelper
 
     candidates.first.state == :never ? "Build all" : "Rebuild changed outputs"
   end
+
+  AUTO_BUILD_UNAVAILABLE = "Auto-build is a subscriber feature"
+
+  # The auto-build switch, on the dashboard row and in the drawer. Reads only the
+  # owner's plan -- never current_user or can? -- because the row is re-rendered by
+  # Target#broadcast_row in a background job with no session. Without a subscription
+  # it is shown disabled, with the reason on hover: the title sits on a wrapper because
+  # a disabled button does not raise hover events in every browser.
+  def target_auto_build_toggle(target)
+    on = target.auto_build?
+    available = target.auto_build_available?
+
+    track = tag.span(class: [ "relative inline-flex h-4 w-7 shrink-0 rounded-full transition-colors",
+                              on && available ? "bg-indigo-600" : "bg-gray-300" ]) do
+      tag.span(class: [ "absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform",
+                        on && available ? "translate-x-3.5" : "translate-x-0.5" ])
+    end
+    content = safe_join([ track, tag.span("Auto-build") ])
+    classes = "inline-flex items-center gap-1.5 text-xs text-gray-600"
+    aria = { checked: on && available, label: "Auto-build #{target.name}" }
+
+    unless available
+      return tag.span(title: AUTO_BUILD_UNAVAILABLE, class: "inline-flex cursor-not-allowed") do
+        tag.button(content, type: "button", disabled: true, role: "switch", aria: aria,
+                            class: "#{classes} pointer-events-none opacity-50")
+      end
+    end
+
+    button_to project_target_path(target.project, target),
+              method: :patch, params: { target: { auto_build: !on } },
+              role: "switch", aria: aria,
+              title: on ? "Turn off auto-build" : "Rebuild automatically after editing",
+              class: "#{classes} cursor-pointer hover:text-gray-900" do
+      content
+    end
+  end
 end

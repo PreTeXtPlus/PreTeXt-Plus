@@ -31,6 +31,8 @@ class TargetsController < ApplicationController
 
   def update
     if @target.update(target_params)
+      return render_auto_build_toggle if @target.saved_change_to_auto_build?
+
       redirect_to project_path(@project), notice: @target.saved_change_to_name? ? "Output renamed." : "Saved."
     else
       redirect_to project_target_path(@project, @target), alert: @target.errors.full_messages.to_sentence
@@ -118,6 +120,28 @@ class TargetsController < ApplicationController
   private
 
     def target_params
-      params.expect(target: [ :name, :kind ])
+      params.expect(target: [ :name, :kind, :auto_build ])
+    end
+
+    # The auto-build switch sits on the dashboard row and in the drawer, so flipping it
+    # redraws those in place rather than reloading the page. Same shape, and the same
+    # frame-id guard, as publish above.
+    def render_auto_build_toggle
+      notice = @target.auto_build? ? "Auto-build is on for #{@target.name}." :
+                                     "Auto-build is off for #{@target.name}."
+      respond_to do |format|
+        format.turbo_stream do
+          streams = [ turbo_stream.replace(
+            ActionView::RecordIdentifier.dom_id(@target),
+            partial: "targets/target", locals: { target: @target }
+          ) ]
+          if turbo_frame_request_id == "drawer"
+            streams << turbo_stream.update("drawer",
+              partial: "targets/drawer", locals: { project: @project, target: @target })
+          end
+          render turbo_stream: streams
+        end
+        format.html { redirect_to project_path(@project), notice: notice }
+      end
     end
 end
