@@ -138,8 +138,7 @@ class BuildsController < ApplicationController
     # request fills exactly as many slots as actually exist, one real save at a time,
     # with no separate bookkeeping to keep in sync with the database.
     def queue_or_start_build(target)
-      build = target.builds.new(project: @project,
-                                 status: Build.slot_available?(current_user) ? :pending : :queued)
+      build = target.new_build_for(current_user)
       authorize! :create, build
       build.start! if build.save && build.pending?
       build

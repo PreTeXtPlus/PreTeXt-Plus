@@ -385,10 +385,12 @@ class Project < ApplicationRecord
     # denormalized build pointers have to go: leaving latest_build_id behind (as this
     # once did) points a fresh, build-less target at the *original* project's build --
     # cancel, the log page, and every other build-scoped route then 404 for it, because
-    # that build's project_id is the original's, not the copy's.
+    # that build's project_id is the original's, not the copy's. Auto-build is left
+    # off too: it follows the owner's plan, and whoever owns the copy opts in themselves.
     targets.each do |target|
       duplicate.targets.build(
-        target.dup.attributes.except("current_build_id", "latest_build_id", "last_built_at", "published")
+        target.dup.attributes.except("current_build_id", "latest_build_id", "last_built_at", "published",
+                                     "auto_build")
       )
     end
     # Each record is owned directly by its project, so a duplicate needs a

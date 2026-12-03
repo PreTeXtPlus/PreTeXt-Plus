@@ -248,6 +248,20 @@
         Renaming won't change the public link, so links you've shared keep working.
       </p>
 
+      <div class="mt-4">
+        <%= target_auto_build_toggle(target) %>
+        <p class="mt-1 text-xs text-gray-500">
+          Will rebuild automatically a few minutes after an editing session if you do not
+          manually build first.
+          <% if !target.auto_build_available? && project.user == current_user %>
+            Auto-build is a subscriber feature.
+            <%= link_to "Subscribe", subscriptions_path, class: "text-blue-600 hover:underline",
+                  data: { turbo_frame: "_top" } %>
+            to turn it on.
+          <% end %>
+        </p>
+      </div>
+
             <%# Opens over the drawer -- the modal's frame is in the layout, not in here, so
           this panel is still underneath when it closes. %>
       <%= link_to "Build settings",

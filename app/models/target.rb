@@ -65,6 +65,10 @@ class Target < ApplicationRecord
 
   validate :kind_available_for_document_type
 
+  # Only turning auto-build *on* needs a subscription; turning it off never does, so a
+  # lapsed owner can always clear the flag.
+  validate :auto_build_requires_subscription, if: -> { auto_build? && will_save_change_to_auto_build? }
+
   # Publishing exposes a public URL, which a "Private" project isn't supposed to have.
   # Escalating rather than blocking keeps the Publish button working with no extra step
   # -- the confirm dialog in the view is what gives the author a chance to back out first.
@@ -198,6 +202,40 @@ class Target < ApplicationRecord
 
   def cancelable?
     [ :building, :queued ].include?(state)
+  end
+
+  # How long a project must sit unedited before TargetAutoBuildJob rebuilds its
+  # auto-build targets, so a build does not fire in the middle of a writing session.
+  AUTO_BUILD_IDLE = 10.minutes
+
+  # Auto-build is a subscriber feature on the OWNER's plan, like build_all and
+  # automatic backups: a collaborator on a subscriber's project may use it, and an
+  # owner whose plan lapses keeps the stored flag but gets no more automatic builds.
+  def auto_build_available?
+    project.user.has_subscriber_benefits?
+  end
+
+  # Whether TargetAutoBuildJob should start a build of this target now.
+  #
+  # Compares the source against the latest *attempt*, not current_build (as stale?
+  # does): a failed or canceled automatic build is then not retried every run, only
+  # after the next edit -- while a stale target, and one never built at all, qualify.
+  def auto_build_due?(now = Time.current)
+    return false unless auto_build? && auto_build_available?
+    return false if project.user.pending_deletion?
+    return false if latest_build&.unresolved?
+
+    edited_at = project.source_updated_at
+    return false if edited_at > now - AUTO_BUILD_IDLE
+
+    latest_build.nil? || latest_build.created_at < edited_at
+  end
+
+  # A new, unsaved build of this target, started now or queued depending on whether
+  # `user` -- whose concurrent-build slots it occupies -- has one free. Shared by the
+  # build buttons and TargetAutoBuildJob so both make the same decision.
+  def new_build_for(user)
+    builds.new(project: project, status: Build.slot_available?(user) ? :pending : :queued)
   end
 
   # What "Build all" / "Rebuild outdated" queues right now, given a project's
@@ -380,6 +418,12 @@ class Target < ApplicationRecord
       return unless project.private_visibility?
 
       project.update!(visibility: :unlisted)
+    end
+
+    def auto_build_requires_subscription
+      return if project.nil? || auto_build_available?
+
+      errors.add(:base, "Auto-build is a subscriber feature")
     end
 
     # PreTeXt can only build slides from a <slideshow>, so a revealjs target on an article

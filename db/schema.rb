@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_120100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_03_155621) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -343,6 +343,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_120100) do
     t.string "slug", null: false
     t.datetime "updated_at", null: false
     t.text "publication_xml"
+    t.boolean "auto_build", default: false, null: false
     t.index ["project_id", "slug"], name: "index_targets_on_project_id_and_slug", unique: true
     t.index ["project_id"], name: "index_targets_on_project_id"
   end
