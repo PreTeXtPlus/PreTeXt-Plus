@@ -27,6 +27,29 @@ module RetriesTransientInspectorErrors
 end
 Capybara::Node::Base.prepend(RetriesTransientInspectorErrors)
 
+# Capybara 3.40.0's ChromeDriver#reset! ends every test with
+# `Storage.clearDataForOrigin(origin: "*")`, and Chrome 158 rejects "*" as
+# "not a valid URL" -- failing every system test in teardown. Do the same
+# clearing in a form Chrome accepts: cookies for every origin, and the rest
+# for the origin the app is served from.
+#
+# Verified against capybara 3.40.0's private execute_cdp. Drop this once a
+# Capybara release stops passing "*".
+module ClearsStorageForRealOrigins
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+    super("Network.clearBrowserCookies")
+    server = Capybara.current_session.server
+    origin = Capybara.app_host || (server && "http://#{server.host}:#{server.port}")
+    super(cmd, params.merge(origin: origin)) if origin
+  end
+end
+require "capybara/selenium/driver"
+Capybara::Selenium::Driver::ChromeDriver.prepend(ClearsStorageForRealOrigins)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   if ENV["CAPYBARA_SERVER_PORT"]
     served_by host: "rails-app", port: ENV["CAPYBARA_SERVER_PORT"]
