@@ -67,5 +67,6 @@ class PublishedController < ApplicationController
       raise ActiveRecord::RecordNotFound if @build.nil?
 
       authorize! :read, @build
+      noindex_unless_public(@project)
     end
 end

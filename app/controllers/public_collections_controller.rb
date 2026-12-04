@@ -15,6 +15,7 @@ class PublicCollectionsController < ApplicationController
         can?(:read, @collection) && @owner.profile_visible_to?(current_user)
       raise ActiveRecord::RecordNotFound
     end
+    noindex_unless_public(@collection)
 
     # A visible collection can still hold private projects; those stay hidden.
     # Unlisted ones show, since the collection's link is how readers find them.
