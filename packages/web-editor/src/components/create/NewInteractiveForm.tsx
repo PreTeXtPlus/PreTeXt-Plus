@@ -6,11 +6,10 @@ import { normalizeLineEndings } from "../../lineEndings";
 import { useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import {
-  INTERACTIVE_FORMATS,
-  INTERACTIVE_FORMAT_LABELS,
-  JS_INTERACTIVE_DEFAULT_ATTRS,
-  JS_INTERACTIVE_TEMPLATES,
-  type InteractiveFormat,
+  INTERACTIVE_TEMPLATES,
+  canvasInteractiveDraft,
+  type InteractiveDraft,
+  type InteractiveTemplateFile,
 } from "../../interactives";
 import { DOENET_DEFAULT_ATTRS, DOENET_STARTER } from "../../doenet";
 import {
@@ -26,6 +25,11 @@ export interface NewInteractiveFormProps {
    * the final say on ref uniqueness. Without one, it is created locally.
    */
   onCreate?: (exercise: Exercise) => Promise<Exercise>;
+  /**
+   * Make the files a template starts the new interactive with, in its folder.
+   * Awaited before the interactive is opened, so its preview finds them.
+   */
+  onFiles?: (exercise: Exercise, files: InteractiveTemplateFile[]) => Promise<void>;
   /** The interactive now exists — see `NewItemPane`. */
   onCreated: (exercise: Exercise) => void;
   onCancel: () => void;
@@ -45,23 +49,25 @@ const MAX_SCRIPT_BYTES = 512 * 1024;
 const titleFromFilename = (name: string): string =>
   name.replace(/\.(min\.)?(m?js)$/i, "").replace(/[-_.]+/g, " ").trim();
 
+/** What the Type picker offers: an interactive written as PreTeXt, or a Doenet activity. */
+type NewInteractiveType = "pretext" | "doenetml";
+
 /**
- * The creation form for an interactive: a title, an id and which variant it is.
- * A JavaScript one also says where its script starts from — one of the
- * templates, or a `.js` file of the author's, which is read here and becomes
- * the record's source, edited from then on in the code editor like any other
- * text. A Doenet activity starts from Doenet's starter and opens in Doenet's
- * editor.
+ * The creation form for an interactive: a title, an id and which type it is.
+ * One written as PreTeXt starts from a template — a body with its slate, and a
+ * script in the interactive's folder — or from a `.js` file of the author's,
+ * which becomes that script. A Doenet activity starts from Doenet's starter
+ * and opens in Doenet's editor.
  */
-const NewInteractiveForm = ({ onCreate, onCreated, onCancel, onBusyChange }: NewInteractiveFormProps) => {
+const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChange }: NewInteractiveFormProps) => {
   const takenRefs = useTakenRefs();
 
   const [title, setTitle] = useState("");
   const [editedRef, setEditedRef] = useState<string | null>(null);
   const ref = editedRef ?? (title.trim() ? uniqueRef(slugifyTitle(title) || "interactive", takenRefs) : "");
-  const [format, setFormat] = useState<InteractiveFormat>("javascript");
-  const isJs = format === "javascript";
-  const [templateId, setTemplateId] = useState(JS_INTERACTIVE_TEMPLATES[0].id);
+  const [type, setType] = useState<NewInteractiveType>("pretext");
+  const isAuthored = type === "pretext";
+  const [templateId, setTemplateId] = useState(INTERACTIVE_TEMPLATES[0].id);
   const [upload, setUpload] = useState<{ name: string; source: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -72,7 +78,7 @@ const NewInteractiveForm = ({ onCreate, onCreated, onCancel, onBusyChange }: New
     onBusyChange?.(isCreating);
   }, [isCreating, onBusyChange]);
 
-  const template = JS_INTERACTIVE_TEMPLATES.find((t) => t.id === templateId) ?? JS_INTERACTIVE_TEMPLATES[0];
+  const template = INTERACTIVE_TEMPLATES.find((t) => t.id === templateId) ?? INTERACTIVE_TEMPLATES[0];
 
   const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,28 +110,32 @@ const NewInteractiveForm = ({ onCreate, onCreated, onCancel, onBusyChange }: New
       return;
     }
     setError(null);
-    const exercise: Exercise = isJs
+    const draft: InteractiveDraft | null = !isAuthored
+      ? null
+      : upload
+        ? canvasInteractiveDraft(sanitized, upload.source)
+        : template.build(sanitized);
+    const exercise: Exercise = draft
       ? {
+          kind: "interactive",
           ref: sanitized,
           title: title.trim(),
-          sourceFormat: "javascript",
-          source: upload ? upload.source : template.source,
-          attrs: { ...(upload ? JS_INTERACTIVE_DEFAULT_ATTRS : template.attrs) },
+          source: draft.source,
+          attrs: { ...draft.attrs },
         }
       : {
+          kind: "interactive",
           ref: sanitized,
           title: title.trim(),
           sourceFormat: "doenetml",
           source: DOENET_STARTER,
           attrs: { ...DOENET_DEFAULT_ATTRS },
         };
-    if (!onCreate) {
-      onCreated({ id: localInteractiveId(), ...exercise });
-      return;
-    }
     setIsCreating(true);
     try {
-      onCreated(await onCreate(exercise));
+      const created = onCreate ? await onCreate(exercise) : { id: localInteractiveId(), ...exercise };
+      if (draft) await onFiles?.(created, draft.files);
+      onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create interactive.");
       setIsCreating(false);
@@ -138,24 +148,21 @@ const NewInteractiveForm = ({ onCreate, onCreated, onCancel, onBusyChange }: New
 
   return (
     <div className="flex flex-col gap-2.5" data-testid="new-interactive-form">
-      <SettingsField label="Type" htmlFor={`${fieldId}-format`}>
+      <SettingsField label="Type" htmlFor={`${fieldId}-type`}>
         <select
-          id={`${fieldId}-format`}
-          className={clsx(FIELD_CONTROL_CLASSES, "max-w-[200px]")}
-          value={format}
-          onChange={(e) => setFormat(e.target.value as InteractiveFormat)}
+          id={`${fieldId}-type`}
+          className={clsx(FIELD_CONTROL_CLASSES, "max-w-[260px]")}
+          value={type}
+          onChange={(e) => setType(e.target.value as NewInteractiveType)}
           disabled={isCreating}
           data-testid="new-interactive-type"
         >
-          {INTERACTIVE_FORMATS.map((f) => (
-            <option key={f} value={f}>
-              {INTERACTIVE_FORMAT_LABELS[f]}
-            </option>
-          ))}
+          <option value="pretext">PreTeXt interactive (with scripts)</option>
+          <option value="doenetml">Doenet activity</option>
         </select>
         <SettingsNote>
-          {isJs
-            ? "A script of yours that PreTeXt runs in a frame of its own, on a canvas or another surface it provides."
+          {isAuthored
+            ? "You write the inside of a PreTeXt <interactive>: its slates, their layout and instructions. Its scripts and stylesheets are files kept with it."
             : "Written in DoenetML, in Doenet's editor. It can be placed on its own, or as an exercise or a project."}
         </SettingsNote>
       </SettingsField>
@@ -184,7 +191,7 @@ const NewInteractiveForm = ({ onCreate, onCreated, onCancel, onBusyChange }: New
           disabled={isCreating}
         />
       </SettingsField>
-      {isJs && (
+      {isAuthored && (
       <SettingsField label="Start from" htmlFor={`${fieldId}-template`}>
         {upload ? (
           <div className="flex items-center gap-2">
@@ -205,7 +212,7 @@ const NewInteractiveForm = ({ onCreate, onCreated, onCancel, onBusyChange }: New
                 onChange={(e) => setTemplateId(e.target.value)}
                 disabled={isCreating}
               >
-                {JS_INTERACTIVE_TEMPLATES.map((t) => (
+                {INTERACTIVE_TEMPLATES.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.label}
                   </option>

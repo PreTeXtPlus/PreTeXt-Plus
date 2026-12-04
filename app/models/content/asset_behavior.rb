@@ -47,7 +47,7 @@ module Content::AssetBehavior
     count = files.attachments.reject(&:marked_for_destruction?).size
     if count > 1
       errors.add(:files, "can hold only one file")
-    elsif count == 1 && !(file_asset? || generated_asset?)
+    elsif count == 1 && !(file_asset? || generated_asset? || project_file?)
       errors.add(:files, "can be attached only to a file or generated asset")
     end
   end

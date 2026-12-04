@@ -33,6 +33,7 @@ import type { PreviewScope } from "../store/editorStore";
 import { inlinePreviewRenderer, type PreviewRenderer } from "./previewRenderer";
 import type { PtxSourceMap, SourceMapEntry } from "@pretextbook/pretext-html";
 import { rewriteGeneratedImages, type GeneratedImageResolver } from "../generators/previewImages";
+import type { ProjectFile } from "../types/editor";
 import {
   deliverIframePages,
   markIframePages,
@@ -52,6 +53,12 @@ interface LivePreviewProps {
    * reaches the page without re-rendering. Memoize it.
    */
   generatedImageUrl?: GeneratedImageResolver;
+  /**
+   * The files the project's interactives load. An interactive's page is given
+   * the text of the ones it names, so an edit shows without a save (see
+   * `inlineProjectFiles`).
+   */
+  projectFiles?: readonly ProjectFile[];
   /**
    * What the local renderer is given: a complete `<pretext>` document, or —
    * with {@link LivePreviewProps.fragment} — one division on its own.
@@ -416,6 +423,7 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       onScopeChange,
       renderer = inlinePreviewRenderer,
       generatedImageUrl,
+      projectFiles,
     },
     ref,
   ) => {
@@ -680,8 +688,9 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
         prepareIframePages(previewPages, {
           baseUrl: typeof document === "undefined" ? undefined : document.baseURI,
           generatedImageUrl,
+          files: projectFiles,
         }),
-      [previewPages, generatedImageUrl],
+      [previewPages, generatedImageUrl, projectFiles],
     );
 
     /** Give the page on screen its interactives; a no-op for those unchanged. */

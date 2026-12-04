@@ -1,26 +1,21 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useState } from "react";
 import clsx from "clsx";
-import type { Asset, Exercise, SourceFormat } from "../../types/editor";
+import type { Exercise, SourceFormat } from "../../types/editor";
 import {
   EXERCISE_PLACEMENT_TAGS,
   exerciseEmbedCode,
   sanitizeXmlId,
-  slugifyTitle,
-  uniqueRef,
   type ExercisePlacementTag,
 } from "../../sectionUtils";
 import { effectiveDoenetmlVersion } from "../../doenet";
 import {
-  JS_SURFACES,
-  JS_SURFACE_LABELS,
-  SUPPORT_FILE_ACCEPT,
+  INTERACTIVE_PLATFORMS,
+  INTERACTIVE_PLATFORM_LABELS,
+  isAuthoredInteractive,
   isInteractive,
-  isJsInteractive,
-  isSupportFile,
-  jsInteractiveFileRefs,
-  jsSlateId,
-  jsSurface,
+  missingAttrFiles,
 } from "../../interactives";
+import InteractiveFiles, { type FileActions } from "./InteractiveFiles";
 import { buildProjectExerciseView } from "../../exerciseView";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
@@ -29,7 +24,6 @@ import {
   EmbedCode,
   FIELD_CONTROL_CLASSES,
   SettingsActions,
-  SettingsButton,
   SettingsField,
   SettingsNote,
   type SettingsAction,
@@ -55,12 +49,8 @@ export interface ExerciseSettingsProps {
    * the host's error, which the field shows.
    */
   onSave: (exercise: Exercise, prevRef: string) => Promise<void>;
-  /**
-   * Store a file a JavaScript interactive loads (a library, a stylesheet) as a
-   * file asset of the project, under `ref`, and return it. Without one, an
-   * interactive can only use the files the project already has.
-   */
-  onUploadFile?: (file: File, title: string, ref: string) => Promise<Asset>;
+  /** What can be done to an interactive's files; absent for a reader. */
+  fileActions?: FileActions;
   readOnly?: boolean;
 }
 
@@ -69,12 +59,12 @@ export interface ExerciseSettingsProps {
  * its id (the ref every embed names, and its `xml:id` and `@label`), the embed
  * code, and removal. Its body is the exercise designer itself.
  */
-const ExerciseSettings = ({ exercise, embedFormat, onSave, onUploadFile, readOnly }: ExerciseSettingsProps) => {
+const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly }: ExerciseSettingsProps) => {
   const divisions = useEditorStore((s) => s.divisions);
   const projectExercises = useEditorStore((s) => s.projectExercises) ?? [];
   const docinfo = useEditorStore((s) => (s.useCommonDocinfo ? s.commonDocinfo : s.docinfo));
   const isDoenet = exercise.sourceFormat === "doenetml";
-  const isJs = isJsInteractive(exercise);
+  const isAuthored = isAuthoredInteractive(exercise);
   const noun = isInteractive(exercise) ? "interactive" : "exercise";
   const row = buildProjectExerciseView(divisions, projectExercises).find(
     (r) => r.ref === exercise.ref,
@@ -122,82 +112,9 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, onUploadFile, readOnl
     await onSave({ ...exercise, attrs }, exercise.ref);
   };
 
-  // ── The files a JavaScript interactive loads ────────────────────────────
-  const projectAssets = useEditorStore((s) => s.projectAssets) ?? [];
-  const removeAsset = useEditorStore((s) => s.removeAsset);
-  const supportFiles = isJs ? projectAssets.filter(isSupportFile) : [];
-  const loadedRefs = jsInteractiveFileRefs(exercise.attrs);
-  const missingRefs = loadedRefs.filter((ref) => !supportFiles.some((a) => a.ref === ref));
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [fileError, setFileError] = useState<string | null>(null);
-
-  // The list as last known: the record's, or the one a change made here has
-  // just asked for. An upload finishes long after the render it started in, and
-  // a second can start before the first is saved; each must add to the list as
-  // it is by then, not as it was when the file was chosen.
-  const filesAttr = exercise.attrs?.files;
-  const latestRefs = useRef(loadedRefs);
-  useEffect(() => {
-    latestRefs.current = jsInteractiveFileRefs({ files: filesAttr ?? "" });
-  }, [filesAttr]);
-  const currentRefs = () => latestRefs.current;
-
-  const commitFiles = async (refs: string[]) => {
-    const before = latestRefs.current;
-    latestRefs.current = refs;
-    try {
-      const attrs = { ...(exercise.attrs ?? {}) };
-      if (refs.length) attrs.files = refs.join(" ");
-      else delete attrs.files;
-      await onSave({ ...exercise, attrs }, exercise.ref);
-    } catch (err) {
-      if (latestRefs.current === refs) latestRefs.current = before;
-      throw err;
-    }
-  };
-
-  const toggleFile = (ref: string, load: boolean) => {
-    const rest = currentRefs().filter((r) => r !== ref);
-    return commitFiles(load ? [...rest, ref] : rest);
-  };
-
-  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !onUploadFile || isUploading) return;
-    if (!/\.(m?js|css)$/i.test(file.name)) {
-      setFileError(`${file.name} is not a .js or .css file.`);
-      return;
-    }
-    setFileError(null);
-    setIsUploading(true);
-    try {
-      const ref = uniqueRef(slugifyTitle(file.name.replace(/\.[^.]+$/, "")) || "file", takenRefs);
-      const asset = await onUploadFile(file, file.name, ref);
-      if (!isSupportFile(asset)) {
-        setFileError(`${file.name} was stored, but not as a script or stylesheet, so it cannot be loaded.`);
-      } else if (asset.ref) {
-        await toggleFile(asset.ref, true);
-      }
-    } catch (err) {
-      setFileError(err instanceof Error ? err.message : "The file could not be uploaded.");
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const deleteFile = (asset: Asset) => {
-    if (
-      !window.confirm(
-        `Delete ${asset.fileRef ?? asset.ref} from the project? Any interactive that loads it will stop working.`,
-      )
-    ) {
-      return;
-    }
-    if (asset.ref && currentRefs().includes(asset.ref)) void toggleFile(asset.ref, false);
-    removeAsset(asset);
-  };
+  const projectFiles = useEditorStore((s) => s.projectFiles);
+  const missingFiles = isAuthored ? missingAttrFiles(exercise.attrs, projectFiles) : [];
+  const platform = exercise.attrs?.platform ?? "";
 
   const handleRemove = () => {
     if (
@@ -216,7 +133,9 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, onUploadFile, readOnl
   const actions: SettingsAction[] = readOnly
     ? []
     : [
-      ...(canDuplicate
+      // An interactive's copy would need its files copied and its slate ids
+      // renamed, which its scripts name too; not offered.
+      ...(canDuplicate && !isAuthored
         ? [
           {
             label: "Duplicate…",
@@ -238,7 +157,7 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, onUploadFile, readOnl
           disabled={readOnly}
           placeholder={noun === "interactive" ? "My interactive" : "My exercise"}
         />
-        {isJs ? (
+        {isAuthored ? (
           <SettingsNote>A name for the editor's lists. It is not printed in the document.</SettingsNote>
         ) : (
           <SettingsNote>
@@ -298,127 +217,104 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, onUploadFile, readOnl
           </SettingsField>
         </>
       )}
-      {isJs && (
+      {isAuthored && (
         <>
-          <SettingsField label="Draws on" htmlFor="interactive-settings-surface">
-            <select
-              id="interactive-settings-surface"
-              className={clsx(FIELD_CONTROL_CLASSES, "max-w-[300px]")}
-              value={jsSurface(exercise.attrs)}
-              onChange={(e) => void commitAttr("surface")(e.target.value)}
-              disabled={readOnly}
-            >
-              {JS_SURFACES.map((surface) => (
-                <option key={surface} value={surface}>
-                  {JS_SURFACE_LABELS[surface]}
-                </option>
-              ))}
-            </select>
-            {jsSurface(exercise.attrs) !== "none" && (
-              <SettingsNote>
-                The element PreTeXt puts on the interactive's page for the script, with the id{" "}
-                <code>{jsSlateId(exercise.ref)}</code>.
-              </SettingsNote>
-            )}
-          </SettingsField>
-          <SettingsField label="Files">
-            {supportFiles.length === 0 && missingRefs.length === 0 ? (
-              <SettingsNote>
-                None. A library or stylesheet the script needs is uploaded here, kept with the
-                project, and loaded before the script runs.
-              </SettingsNote>
-            ) : (
-              <ul className="list-none m-0 p-0 flex flex-col gap-1" data-testid="interactive-files">
-                {supportFiles.map((asset) => (
-                  <li key={asset.ref} className="flex items-center gap-2 text-[0.78rem] text-slate-700">
-                    <label className="flex items-center gap-1.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={!!asset.ref && loadedRefs.includes(asset.ref)}
-                        onChange={(e) => asset.ref && void toggleFile(asset.ref, e.target.checked)}
-                        disabled={readOnly}
-                      />
-                      <span className="font-mono overflow-hidden text-ellipsis whitespace-nowrap">
-                        {asset.fileRef ?? asset.ref}
-                      </span>
-                    </label>
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        className="bg-transparent border-none p-0 font-[inherit] text-[0.72rem] text-slate-500 cursor-pointer hover:text-red-700 hover:underline"
-                        onClick={() => deleteFile(asset)}
-                        title="Delete this file from the project"
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </li>
+          <SettingsField label="Platform" htmlFor="interactive-settings-platform">
+            <div className="flex items-start gap-2">
+              <select
+                id="interactive-settings-platform"
+                className={clsx(FIELD_CONTROL_CLASSES, "max-w-[180px]")}
+                value={platform}
+                onChange={(e) => void commitAttr("platform")(e.target.value)}
+                disabled={readOnly}
+              >
+                {INTERACTIVE_PLATFORMS.map((p) => (
+                  <option key={p} value={p}>
+                    {INTERACTIVE_PLATFORM_LABELS[p]}
+                  </option>
                 ))}
-                {missingRefs.map((ref) => (
-                  <li key={ref} className="flex items-center gap-2 text-[0.78rem] text-amber-700">
-                    <label className="flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked
-                        onChange={() => void toggleFile(ref, false)}
-                        disabled={readOnly}
-                      />
-                      <span className="font-mono">{ref}</span>
-                    </label>
-                    <span>is no longer in the project</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {supportFiles.length > 0 && (
-              <SettingsNote>
-                The ticked files are loaded before the script, in the order they were ticked. The
-                project's .js and .css files are shared by all its interactives.
-              </SettingsNote>
-            )}
-            {onUploadFile && !readOnly && (
-              <div>
-                <SettingsButton onClick={() => fileInput.current?.click()} disabled={isUploading}>
-                  {isUploading ? "Uploading…" : "Upload a .js or .css file…"}
-                </SettingsButton>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept={SUPPORT_FILE_ACCEPT}
-                  className="hidden"
-                  data-testid="interactive-file-input"
-                  onChange={(e) => void handleFile(e)}
-                />
-              </div>
-            )}
-            {fileError && (
-              <div role="alert">
-                <SettingsNote tone="error">{fileError}</SettingsNote>
-              </div>
-            )}
+                {!(INTERACTIVE_PLATFORMS as readonly string[]).includes(platform) && (
+                  <option value={platform}>{platform || "(none)"}</option>
+                )}
+              </select>
+              {platform === "d3" && (
+                <div className="w-[90px]">
+                  <CommitField
+                    id="interactive-settings-version"
+                    placeholder="version"
+                    value={exercise.attrs?.version ?? ""}
+                    onCommit={commitAttr("version")}
+                    disabled={readOnly}
+                    mono
+                  />
+                </div>
+              )}
+            </div>
+            <SettingsNote>
+              What runs it, as PreTeXt's <code>platform</code>. PreTeXt loads the library for
+              JSXGraph, D3, GeoGebra and Sage{platform === "d3" ? "; for D3, the version beside it" : ""}.
+            </SettingsNote>
           </SettingsField>
-          <label className="flex items-center gap-1.5 text-[0.78rem] text-slate-700">
-            <input
-              type="checkbox"
-              checked={exercise.attrs?.["script-type"] === "module"}
-              onChange={(e) => void commitAttr("script-type")(e.target.checked ? "module" : "")}
+          <SettingsField label="Aspect" htmlFor="interactive-settings-aspect">
+            <div className="max-w-[120px]">
+              <CommitField
+                id="interactive-settings-aspect"
+                placeholder="1:1"
+                value={exercise.attrs?.aspect ?? ""}
+                onCommit={commitAttr("aspect")}
+                disabled={readOnly}
+                mono
+              />
+            </div>
+            <SettingsNote>
+              Width to height of the whole interactive, which its slates share out. Its width in
+              the page is set where it is placed.
+            </SettingsNote>
+          </SettingsField>
+          <SettingsField label="Scripts" htmlFor="interactive-settings-source">
+            <CommitField
+              id="interactive-settings-source"
+              placeholder={`${exercise.ref}/main.js`}
+              value={exercise.attrs?.source ?? ""}
+              onCommit={commitAttr("source")}
               disabled={readOnly}
+              mono
             />
-            The script is an ES module (it may use <code>import</code>)
-          </label>
+            <SettingsNote>
+              Loaded in this order, as PreTeXt's <code>source</code>: files by their path, and web
+              addresses. A script added below is put at the end.
+            </SettingsNote>
+          </SettingsField>
+          <SettingsField label="Stylesheets" htmlFor="interactive-settings-css">
+            <CommitField
+              id="interactive-settings-css"
+              placeholder={`${exercise.ref}/style.css`}
+              value={exercise.attrs?.css ?? ""}
+              onCommit={commitAttr("css")}
+              disabled={readOnly}
+              mono
+            />
+          </SettingsField>
+          {missingFiles.length > 0 && (
+            <SettingsNote tone="warning">
+              Not in the project: {missingFiles.join(", ")}.
+            </SettingsNote>
+          )}
+          <SettingsField label="Files">
+            <InteractiveFiles interactiveRef={exercise.ref} actions={readOnly ? undefined : fileActions} />
+          </SettingsField>
         </>
       )}
       <EmbedCode
         codeFor={(format) =>
-          exerciseEmbedCode(exercise.ref, format, isJs ? "interactive" : isDoenet ? placementTag : "exercise")
+          exerciseEmbedCode(exercise.ref, format, isAuthored ? "interactive" : isDoenet ? placementTag : "exercise")
         }
         defaultFormat={embedFormat}
       />
-      {isJs && (
+      {isAuthored && (
         <SettingsNote>
-          Its size is set where it is placed: add <code>width="60%"</code> and{" "}
-          <code>aspect="4:3"</code> (width:height) to the embed code. Without them it is the full
-          width and square.
+          To set its width, add <code>width="60%"</code> to the embed code. Place it once: its
+          scripts find their slates by id, and a second copy would have the same ids.
         </SettingsNote>
       )}
       {!inDocument && (

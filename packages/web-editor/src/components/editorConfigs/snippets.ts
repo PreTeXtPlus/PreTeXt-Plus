@@ -825,6 +825,8 @@ const BODIES: Record<EditorLanguage, Record<string, string>> = {
   asymptote: {},
   python: {},
   javascript: {},
+  css: {},
+  json: {},
   // Verbatim text: nothing in it is markup, so there is nothing to insert.
   raw: {},
 };

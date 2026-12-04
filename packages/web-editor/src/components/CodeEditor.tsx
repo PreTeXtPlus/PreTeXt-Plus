@@ -270,6 +270,8 @@ const FORMAT_LABELS: Record<EditorLanguage, string> = {
   asymptote: "Asymptote",
   python: "Sage",
   javascript: "JavaScript",
+  css: "CSS",
+  json: "JSON",
   raw: "Raw text",
 };
 

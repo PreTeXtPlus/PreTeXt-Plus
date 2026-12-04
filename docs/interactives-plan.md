@@ -6,10 +6,10 @@ local files), and exercises served by another system (WeBWorK, STACK, MyOpenMath
 
 **Status:** Phases 1 and 2 are done (2026-11-11): pretext-html 0.20.0 returns the iframe
 pages and the live preview shows them, sandboxed. Phase 4 (Insert entries, pasting a link, lint) is done too, and MyOpenMath is checked.
-Phase 3 is deferred by decision, but interactives an author writes in JavaScript have
-arrived on their own (2026-12-01; see "Authored JavaScript interactives" below). What is
-left is WeBWorK (Phase 5) and static outputs (Phase 6), neither of which starts in this
-repository.
+Phase 3 (project files that are not images) is being built as part of authored
+interactives; see "Authored interactives" below, which is the plan of record since
+2026-12-04. What is left after that is WeBWorK (Phase 5) and static outputs (Phase 6),
+neither of which starts in this repository.
 
 ## What the live preview did before Phase 2 (measured 2026-11-11)
 
@@ -116,7 +116,7 @@ Not done, and why:
 - The "open in new tab" link under an interactive needed nothing: the renderer already
   emits it with no `href`, as it does every link that leaves the page.
 
-## Phase 3 — file assets that are not images — deferred
+## Phase 3 — file assets that are not images — deferred, then superseded
 
 **Decided 2026-11-11: not now.** Only externally hosted interactives are supported for
 the time being — the kinds another site serves (Desmos, GeoGebra materials, CalcPlot3D,
@@ -141,132 +141,173 @@ JSXGraph and D3 (PreTeXt takes their scripts only from `@source`), a GeoGebra `.
    folder). Flat refs that reference each other may be enough; folders are a larger
    change to the `external/:ref` route and the archive.
 
-## Authored JavaScript interactives — first version (2026-12-01)
+## Authored interactives (plan of record, 2026-12-04)
 
-An author writes (or uploads) a script and places it with `<plus:interactive ref="…"/>`.
-Code: `packages/web-editor/src/interactives/`, `wrapJsInteractive` in `sectionUtils.ts`.
+An interactive the author writes is **a PreTeXt body plus attached files**, placed with
+`<plus:interactive ref="…"/>`. This replaces a first version (2026-12-01, never
+deployed) whose record was a single script around a generated slate.
 
-- **The record** is an exercise row whose `source_format` is `javascript` (enum 9) and
-  whose `source` is the script, as a Doenet activity is an exercise row in DoenetML: the
-  pool a `<plus:interactive>` already resolves against, so persistence, collaboration,
-  duplication and the archive needed nothing new. The explorer lists these under their own
-  **Interactives** tab and leaves them out of Exercises. Not a file asset, so none of
-  Phase 3's serving questions arise.
-- **The script is inline**, not a file named by `@source`: assembly writes
-  `<interactive platform="javascript">`, one `<slate>` (canvas, div or svg, named
-  `<ref>-slate`; or none) and the script in a `<script>` as CDATA, which PreTeXt puts at the
-  end of the interactive's own page. So the single assembled file builds and previews with
-  nothing beside it, and the preview runs the script as typed, in the sandbox Phase 2 built.
-  A downloaded project keeps it as `interactives/<ref>.js`, included as text.
-- **The size is the placement's**, not the record's: `width` and `aspect` are written on
-  the placeholder (`<plus:interactive ref="…" width="60%" aspect="4:3"/>`) and copied onto
-  the `<interactive>` like any placeholder attribute, as an image's width is. The slate
-  states no aspect, so PreTeXt gives it the interactive's. A record that still stores
-  either has it ignored.
-- **A library or stylesheet is a file asset.** A `.js` or `.css` file is uploaded from the
-  interactive's settings and stored exactly as an uploaded image is (a `file_asset`;
-  `CONTENT_TYPE_EXTENSIONS` now maps JavaScript and CSS types, so it is `<ref>.js` in the
-  external directory). The record's `files` names the assets it loads; assembly writes
-  them as `@source` and `@css`, which PreTeXt reads from the external directory. The
-  preview's iframe pages already resolve `external/…` against the project, so the file is
-  fetched from `external/:ref` there too. These assets are left out of the Images list;
-  each interactive's settings list all of them, with a tick for the ones it loads. A
-  record's own `source`/`css` attributes (an address typed in an earlier version) are
-  ignored.
-- **`attrs`** hold nothing else of the `<interactive>`'s today; the record's own are
-  `surface`, `script-type` (`module`) and `files`.
-- **JSXGraph and D3 are templates on `platform="javascript"`** whose scripts are ES modules
-  importing the library from a CDN, so the dependency is in the script the author reads.
-  PreTeXt's own `platform="jsxgraph"`/`"d3"` take a script only from a file.
-- **Uploading a script** reads a `.js` file in the browser into the record's source; that
-  one is not stored as a file.
+### Why: what PreTeXt's own samples look like
 
-Seen in the editor (headless Chromium): each template drawing in the live preview, typing
-rerunning it, an uploaded file running, a placement inside a `<figure>` in a division, an
-uploaded `.js` and `.css` loaded before the script (and dropped again when unticked), a
-placement's `width="50%" aspect="4:1"` giving a 300 by 75 frame, and all of it there after
-a reload. Every template's assembled document passes the schema.
+All 47 `<interactive>` elements of the sample article
+(`pretextbook/pretext`, `examples/sample-article/sample-article.xml`) were read. 17 are
+attribute-only embeds (`desmos`, `geogebra`, `calcplot3d`, `circuitjs`, `iframe`), which
+stay inline in a division as the Insert menu writes them. The other 30 use `@platform`:
+
+| Of the 30 `@platform` interactives | Count |
+| --- | --- |
+| Script in a local file named by `@source` | 18 |
+| Script inline in `<script>` | 2 |
+| Code written as text inside a slate (GeoGebra API, JessieCode, Sage, DoenetML) | 7 |
+| A slate with its own file (`.ggb`, `.jc`) | 6 |
+| `<instructions>` | 16 |
+| More than one slate | 6 (up to 10) |
+| Slates arranged with `sidebyside` / `sbsgroup` / `stack` | 4 |
+| HTML or PreTeXt controls in a slate | 4 |
+| `@preview` image, or `<static>` | 6, 1 |
+| `@css` file | 2 |
+| Remote library URL mixed into `@source` | 3 |
+| Slate with an id the author chose | 24 |
+
+What follows from that:
+
+- **The content is the PreTeXt body**: slates, their layout, HTML controls,
+  instructions. The script is one of several files the element points at.
+- **Body and script are coupled by ids** (`getElementById("eigenvector")`), so the
+  author owns the slate ids. Nothing may generate or rewrite them.
+- **Platform is an attribute**, not a different kind of record: `javascript`, `d3`,
+  `jsxgraph`, `geogebra`, `sage` all have the same shape.
+- **Files are named by path from several places**: `@source`, `@css`, a slate's
+  `@source`, `@preview`, the image in `<static>`, and the JavaScript itself
+  (`d3.json("external/code/d3/mention_network.json")`). Two files are shared by more
+  than one interactive.
+- **Aspect belongs with the body** (19 of 30 give slates an aspect relative to the
+  interactive's); width is the part that is about a placement.
+
+### The model
+
+- **The record** is content of kind `interactive` (Rails `Content#kind`), in the
+  exercise pool on the wire (see "One pool" below). Its `source` is the *inside* of the
+  `<interactive>`, as PreTeXt; the element is built from the record's fields at assembly
+  (`ref` as `xml:id` and `label`, `attrs` as its attributes), as a division's and an
+  exercise's are. `attrs` are the `<interactive>`'s own: `platform`, `version`, `aspect`,
+  `source`, `css`, `preview`, `resize-behavior`, …
+- **Size**: `aspect` is the record's, since the slates depend on it; `width` is written
+  on the placement. A placement may override either
+  (`<plus:interactive ref="…" width="60%"/>`).
+- **Files** are project content of kind `file`, each with a `path` under the external
+  directory. A text file (`.js`, `.css`, `.jc`, `.json`, …) keeps its text in `source`
+  and is edited in the code editor, synced in a collaborative session like a snippet's;
+  anything else is an uploaded attachment.
+- **A folder per interactive**: an interactive's files live at `<ref>/<name>`, so
+  "its files" are the ones under its folder. They are listed with it, renamed with it
+  and removed with it. Because files are addressed by path, an interactive can still
+  name a file in another's folder, and an imported project can keep paths such as
+  `code/austin/figures.js`.
+- **`@source` and `@css`** hold paths and URLs as PreTeXt writes them, in order. Adding
+  a `.js` or `.css` file to an interactive's folder appends it.
+- **Doenet** is unchanged: an interactive whose `source_format` is `doenetml`, its
+  `source` DoenetML, its slate generated. It could take the same shape later.
+- **Kinds**: the client says which a record of the exercise pool is (`kind`), since a
+  PreTeXt body is no longer told from an exercise by its format. A record sent without
+  one keeps the kind it has; a DoenetML record is always an interactive.
+
+### One pool
+
+`project.exercises`, `exercises_attributes`, the JSON's `exercises` and the
+collaborative document's `exercises` map hold exercises and interactives together, as
+`assets` holds both kinds of asset: `<plus:exercise ref>` and `<plus:interactive ref>`
+resolve against the same refs, and a Doenet activity is placed by either. The explorer
+lists every interactive under Interactives, and under Exercises too when the document
+places it as one.
+
+### Serving and preview
+
+- `external/*path` serves a file by its path (a text file from its `source`, with a type
+  from its extension and `nosniff`; an upload by redirect to storage), falling back to
+  the asset of that ref as before. HTML is never served as HTML from the app's origin.
+- The archive and builds write every file at `external/<path>`.
+- The live preview renders in the browser, so the interactive's page is given its text
+  files **inline** (`<script src="external/x.js">` becomes the script's text), from the
+  editor's own pool: an edit shows without a save. A file a script fetches for itself
+  (data, a `.ggb`) comes from the server and so shows saved text.
+
+### Build order
+
+1. Project files: the `file` kind, `path`, serving, archive, JSON and save parameters.
+2. The PreTeXt-body record and its assembly; the `kind` on the wire.
+3. Files in the editor: pool, collaboration, tabs, the explorer rows, preview inlining.
+4. Templates per platform (canvas, JSXGraph and D3 on PreTeXt's own platforms, which
+   load the library themselves), and a `.js` upload as a starting point.
+
+### Status of authored interactives
+
+Built 2026-12-04, all four steps of the build order; not deployed, and not yet through a
+full build.
+
+- **Rails**: `Content#kind` has `interactive` (5) and `project_file` (6; `file` was taken,
+  as the old spelling of `file_asset`). `AddInteractivesAndFilesToContents` adds
+  `contents.path` (unique per project, present exactly on a file) and moves stored Doenet
+  rows to the interactive kind. `Content::FileBehavior` holds a file's rules: its path's
+  shape, text in `source` or one attachment, what it is served as. `project.files`,
+  `files_attributes`, the JSON's `files`. `ProjectDocProjection` projects the `files` map
+  (a text file whole; an upload's path only, onto a row its upload made) and an
+  exercise entry's `kind`.
+- **Serving**: `external/*path` (`ProjectsController#project_file`), and the one-segment
+  asset route looks for a file first. Sent by the app, not by redirect, with
+  `Access-Control-Allow-Origin: *` and `nosniff`; a text file as JavaScript, CSS, JSON or
+  CSV by its ending and plain text otherwise; an upload never as HTML, SVG or XML. The
+  archive writes each file at `external/<path>`.
+- **Editor**: `src/interactives/` (the record, templates, `files.ts`); `wrapInteractive`
+  and `interactiveWrapperLines` in `sectionUtils.ts`; a `projectFiles` pool, a `files`
+  map in the collaborative document and a `"file"` record kind, each mirroring a
+  snippet's. An interactive's body opens in the code editor as PreTeXt with its
+  `<interactive …>` drawn around it; a file opens in its own tab as JavaScript, CSS, JSON
+  or plain text, and previews as its interactive does. `inlineProjectFiles`
+  (`iframePages.ts`) writes text files into the interactive's preview page.
+- **Explorer and settings**: the Interactives list shows each interactive with its files
+  under it. Its drawer has the platform, aspect, scripts, stylesheets and the files (open,
+  delete, new by name, upload). A file's drawer has its name. Renaming an interactive
+  moves its folder and rewrites its `source`/`css`; removing one removes its files.
+- **Templates**: Canvas, JSXGraph (`platform="jsxgraph"`), D3 (`platform="d3"`,
+  `version="7"`) and Blank, each a body with one slate named `<ref>-…` and a `main.js`
+  that finds it by id; or a `.js` upload as the canvas template's script. Nothing loads
+  from a CDN.
+
+Seen in the editor (headless Chromium, 2026-12-04): a Canvas interactive created with
+its body and `main.js`; the script opened as JavaScript and an unsaved edit running in
+the preview; a stylesheet added by name and applied; a binary upload stored and listed;
+the body edited and the instructions following; a rename moving the folder with the
+preview still running; the JSXGraph and D3 templates drawing; a placement with
+`width="50%"` giving a 300 by 150 frame; all of it saved and served after a reload; and
+removal taking the files along.
 
 Not done:
 
-- **A full build was not run.** The markup is what the sample article's "simple embedded
-  script" example uses, so it should build; nobody has watched it.
-- **Static outputs** get nothing: no `@preview` and no `<static>` (Phase 6).
-- **More than one slate, `<instructions>`, HTML controls** (`surface="html"`): an author
-  who needs them still writes the `<interactive>` by hand.
-- **Managing an uploaded file** beyond ticking and deleting it: no rename, no replace
-  (delete and upload again), no viewing or editing its text. It counts against the
-  account's asset quota like an image. The upload form under Images still takes images
-  only; these are added from an interactive's settings.
-- **A file in a full build** has not been watched either: the archive puts every file
-  asset in `external/`, and PreTeXt reads `@source`/`@css` from there, but no build with
-  one was run.
+- **A full build was not run.** The archive carries the files and the markup is what the
+  sample article uses, so it should build; nobody has watched it.
+- **One placement.** A second placement repeats the slate ids, and an `instance` renames
+  them where the script cannot follow. The placement lint will still offer `instance`.
+- **Duplicate** is not offered for an interactive, for the same reason.
+- **HTML files** (`@iframe="local.html"`) are not served as pages: everything here is on
+  the app's origin. They need the `pub`-style origin or a sandboxed frame first.
+- **An uploaded file in the preview** (a `.ggb`) is fetched from the server by the
+  sandboxed page; that route answers with CORS headers but has not been watched working
+  with GeoGebra's loader.
+- **Files outside any interactive's folder** (shared, or imported paths) are stored,
+  served and loadable by path, but nothing in the explorer lists them yet.
+- **Importing** a PreTeXt project's interactives and `external/` files is not wired up.
+- **Schema lint on a body.** Only a division's buffer is checked against the schema; an
+  interactive's body is checked where it is placed.
+- **Static outputs** get nothing automatic: an author writes `<static>` or `@preview`
+  in the body or the attributes by hand (Phase 6).
+- **Doenet** still has its own shape (DoenetML as the source, a generated slate).
+- **Collaboration** on a file's text uses the snippet path and its tests' fixtures cover
+  the projection, but two browsers editing one script has not been tried.
 
-### Interactives as a kind (2026-12-01)
-
-An interactive is a kind of content of its own, with variants: `javascript` and
-`doenetml` today, the `source_format`.
-
-- **Rails**: `Content#kind` has `interactive` (5). An exercise (4) is PreTeXt only.
-  `MakeInteractivesAKindOfContent` moved the stored Doenet and JavaScript rows across.
-  The kind follows from the format on every write (`Content#take_kind_from_format`), so
-  nothing that writes one has to say which it is.
-- **One pool on the wire.** `project.exercises`, `exercises_attributes`, the JSON's
-  `exercises` (each now with its `kind`) and the collaborative document's `exercises` map
-  hold both kinds, as `assets` holds both kinds of asset. The reason is in the document:
-  `<plus:exercise ref>` and `<plus:interactive ref>` resolve against the same refs, and a
-  Doenet activity is placed by either. So no client, document layout or schema version
-  changed, and a tab left open across the deploy still saves correctly.
-- **A Doenet activity is one record, placed either way.** It is an interactive; a
-  `<plus:exercise>` (or a project-like) wraps it as an exercise where the author wants
-  one. There is no separate "Doenet exercise".
-- **The explorer**: Interactives lists every interactive. Exercises lists the exercises
-  and any interactive the document places as one. Either tab can create a Doenet
-  activity; its embed code starts as the kind of placement that tab is about.
-
-Not done: the editor still has one record type and one pool for both
-(`Exercise`, `projectExercises`, `RecordKind` `"exercise"`), with `isInteractive` telling
-them apart. Fields an interactive needs of its own (several source files) can go on that
-record; a second pool would only be worth it if the two stopped sharing placeholders.
-
-### Next steps for authored interactives
-
-Where this was left on 2026-12-01, in the order suggested.
-
-1. **Several source files per interactive.** An interactive should own an ordered list
-   of editable text files (`.js`, `.css`) instead of one script plus the project-wide
-   ticked "Files". Decided in principle; nothing built.
-   - Record: where the files live. The record has one `source` (one `Y.Text` in the
-     collaborative document); several files need either a nested map of texts on the
-     entry or one record per file. This is the first decision to make.
-   - Editor: a file switcher for the open interactive; upload adds a file to the list.
-   - Assembly: PreTeXt allows one inline `<script>`, so extra files must be real files
-     named by `@source`/`@css`: written to `external/` in a build and in the archive.
-   - Preview: those files have to reach the sandboxed iframe page as the author types,
-     before anything is saved. Either serve them by blob URL and rewrite the page's
-     `external/…` references, or inline them into the page. This is the real work.
-   - Then remove the project-wide Files picker (`files` attr, `isSupportFile`, the
-     Images-list filter), or keep it only for things nobody edits (data, images a
-     script fetches). Code shared between two interactives loses its home; accepted.
-2. **Library variants.** JSXGraph and D3 as variants that use PreTeXt's own
-   `platform="jsxgraph"` / `"d3"`, which load the library themselves, instead of
-   templates importing from a CDN. Those platforms take a script only from a file, so
-   this depends on step 1.
-3. **Run a real build.** Nothing here has been through the build server: an inline
-   script, an uploaded `@source` file, a placement with `width`/`aspect`. Do this
-   before more is built on top.
-4. **Static outputs** (Phase 6): `@preview` or `<static>` for PDF, EPUB and braille.
-5. **More variants**: GeoGebra and the others as `source_format` values of the
-   interactive kind, each with its own form, editor pane and assembly.
-6. **Smaller things**: rename/replace/view an uploaded support file; a two-browser
-   collaborative check of typing in a script; the migration against production-shaped
-   data; whether the editor should grow a separate `Interactive` type and pool (see
-   "Not done" above).
-
-Picking this up on another machine: run `bin/rails db:migrate` (the
-`MakeInteractivesAKindOfContent` migration), `npm run build` and
-`npm run build:assembler`. The "Interactives scratch" project used for the browser checks
-exists only in the first machine's dev database.
+Picking this up on another machine: `bin/rails db:migrate`, `npm run build` and
+`npm run build:assembler`. The "Interactives scratch" project used for the browser
+checks exists only in the first machine's dev database.
 
 ## Phase 4 — authoring
 

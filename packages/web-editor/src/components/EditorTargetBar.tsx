@@ -7,7 +7,9 @@ import { buildProjectExerciseView } from "../exerciseView";
 import { useEditorStore } from "../store/hooks";
 import type { EditorTarget } from "./editorTarget";
 import { AssetsIcon, CaretIcon, ExercisesIcon, GearIcon, InteractivesIcon, SnippetsIcon, TocIcon } from "./icons";
-import { isInteractive } from "../interactives";
+import { fileName, isInteractive } from "../interactives";
+import FileSettings from "./settings/FileSettings";
+import type { FileActions } from "./settings/InteractiveFiles";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
 import { useDivisionActions } from "./toc/useDivisionActions";
 import { findDivisionPlacement } from "./toc/divisionActions";
@@ -24,8 +26,8 @@ export interface EditorTargetBarProps {
   onSaveSnippet: (snippet: Snippet, prevRef: string) => Promise<void>;
   /** Persist an exercise metadata edit — see `ExerciseSettings`' `onSave`. */
   onSaveExercise: (exercise: Exercise, prevRef: string) => Promise<void>;
-  /** Store a file an interactive loads — see `ExerciseSettings`' `onUploadFile`. */
-  onUploadInteractiveFile?: (file: File, title: string, ref: string) => Promise<Asset>;
+  /** What can be done to the files interactives load; absent for a reader. */
+  fileActions?: FileActions;
   /** Persist an asset metadata edit — see `AssetSettings`' `onSave`. */
   onSaveAsset: (asset: Asset, prevRef: string) => Promise<void>;
   /** Offer "Replace image…", which opens the "Replace asset" form. */
@@ -37,6 +39,7 @@ const KIND_LABELS: Record<EditorTarget["kind"], string> = {
   snippet: "Snippet",
   exercise: "Exercise",
   asset: "Image",
+  file: "File",
 };
 
 /** The explorer rail's icons, drawn at bar size. */
@@ -55,7 +58,9 @@ export const KindIcon = ({
         ? SnippetsIcon
         : kind === "exercise"
           ? interactive ? InteractivesIcon : ExercisesIcon
-          : AssetsIcon;
+          : kind === "file"
+            ? InteractivesIcon
+            : AssetsIcon;
   return (
     <span
       className="inline-flex shrink-0 text-slate-500 [&>svg]:w-6 [&>svg]:h-6"
@@ -86,7 +91,7 @@ const EditorTargetBar = ({
   onSaveSnippet,
   onSaveExercise,
   onSaveAsset,
-  onUploadInteractiveFile,
+  fileActions,
   canReplaceAsset,
 }: EditorTargetBarProps) => {
   const startCreate = useEditorStore((s) => s.startCreate);
@@ -115,7 +120,7 @@ const EditorTargetBar = ({
   // or the open item change — not on every render of the bar.
   const rootXmlId = rootDivision?.xmlId ?? null;
   const notPlaced = useMemo(() => {
-    if (!target) return false;
+    if (!target || target.kind === "file") return false;
     if (target.kind === "division") {
       return (
         findDivisionPlacement(divisions ?? [], rootXmlId, target.division.xmlId)
@@ -169,6 +174,9 @@ const EditorTargetBar = ({
     title = exercise.title || exercise.ref;
     id = exercise.ref;
     if (notPlaced) status = "not used yet";
+  } else if (target.kind === "file") {
+    title = fileName(target.file.path);
+    id = target.file.path;
   } else {
     const { asset } = target;
     title = asset.title || asset.ref || "Untitled image";
@@ -190,6 +198,7 @@ const EditorTargetBar = ({
             "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[0.85rem] font-semibold text-slate-800",
             target.kind === "snippet" && !target.snippet.title && "font-mono",
             target.kind === "exercise" && !target.exercise.title && "font-mono",
+            target.kind === "file" && "font-mono",
           )}
           title={title}
         >
@@ -259,8 +268,15 @@ const EditorTargetBar = ({
                 exercise={target.exercise}
                 embedFormat={embedFormat}
                 onSave={onSaveExercise}
-                onUploadFile={onUploadInteractiveFile}
+                fileActions={fileActions}
                 readOnly={readOnly}
+              />
+            )}
+            {target.kind === "file" && (
+              <FileSettings
+                key={target.file.id ?? target.file.ref}
+                file={target.file}
+                actions={fileActions}
               />
             )}
             {target.kind === "asset" && (
