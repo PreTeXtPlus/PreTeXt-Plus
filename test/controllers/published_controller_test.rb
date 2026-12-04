@@ -48,6 +48,27 @@ class PublishedControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "unlisted published output tells crawlers not to index it" do
+    @project.update!(visibility: :unlisted)
+    publish!
+
+    get published_file_url(@project, @target.slug, "index.html")
+    assert_response :success
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+
+    get published_url(@project, @target.slug)
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+  end
+
+  test "public published output may be indexed" do
+    publish!
+    @project.update!(visibility: :public)
+
+    get published_file_url(@project, @target.slug, "index.html")
+    assert_response :success
+    assert_nil response.headers["X-Robots-Tag"]
+  end
+
   # The private-preview banner (see BuildFilesControllerTest) is only ever a reminder
   # that a build isn't public yet -- it has no business on the page once it is.
   test "published output carries no private-preview banner" do

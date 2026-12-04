@@ -355,6 +355,17 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_match "quick build", response.body
   end
 
+  test "share keeps an unlisted project's quick build out of search engines" do
+    @project.update!(visibility: :unlisted)
+    @project.update_column(:html_source, "<h1>quick build</h1>")
+
+    get share_project_url(@project)
+    follow_redirect!
+
+    assert_response :success
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+  end
+
   test "share redirects to the published output once there is one" do
     target = @project.targets.first
     build = target.builds.create!

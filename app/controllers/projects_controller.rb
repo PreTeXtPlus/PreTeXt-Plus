@@ -266,6 +266,7 @@ class ProjectsController < ApplicationController
     # Public like a published target, so it comes down with the rest when the owner
     # deletes their account (see Ability's Build rule).
     raise ActiveRecord::RecordNotFound if @project.user.pending_deletion?
+    noindex_unless_public(@project)
 
     # A browsable site, not merely something html-derived: redirecting a link handed to
     # students at a SCORM package would be worse than the quick build it replaces.
