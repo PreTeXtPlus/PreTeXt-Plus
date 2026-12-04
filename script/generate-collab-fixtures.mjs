@@ -7,7 +7,11 @@
 // editor's own schema, so a test asserting on what the server stored is
 // asserting about the real document shape rather than a hand-rolled one.
 //
-//   node script/generate-collab-fixtures.mjs
+//   npx esbuild script/generate-collab-fixtures.mjs --bundle --platform=node --format=esm \
+//     --packages=external --outfile=tmp/collab-fixtures.mjs && node tmp/collab-fixtures.mjs
+//
+// (Bundled first: the editor's sources import each other without extensions, which
+// Node alone does not resolve.)
 //
 // Re-run and commit the result if the collab schema changes.
 import * as Y from "yjs";
@@ -145,6 +149,41 @@ seedDocFromState(records, {
       attrs: { width: "100%", aspect: "4:3" },
       source: "<p>What is <m>2+2</m>? <answer>4</answer></p>",
     },
+    // An interactive the author writes: the inside of its <interactive> in
+    // `source`, the element's attributes in `attrs`, and its `kind` said outright.
+    {
+      id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      ref: "projected-dots",
+      kind: "interactive",
+      title: "Projected Dots",
+      attrs: { platform: "javascript", aspect: "2:1", source: "projected-dots/main.js" },
+      source: '<slate xml:id="projected-dots-canvas" surface="canvas"/>',
+    },
+  ],
+  // What interactives load: a text file, which the projection writes whole, and
+  // two uploads -- one the project has a row for, one it does not (an upload's
+  // row is made by the upload, never by a projection).
+  files: [
+    {
+      id: "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1",
+      ref: "file_main",
+      path: "projected-dots/main.js",
+      source: "draw();\n",
+    },
+    {
+      id: "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2",
+      ref: "file_applet",
+      path: "projected-dots/moved.ggb",
+      source: "",
+      binary: true,
+    },
+    {
+      id: "f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3",
+      ref: "file_unknown",
+      path: "projected-dots/unknown.ggb",
+      source: "",
+      binary: true,
+    },
   ],
   assets: [
     {
@@ -164,6 +203,7 @@ seedDocFromState(records, {
 });
 markDeleted(records, "snippet", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 markDeleted(records, "exercise", "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+markDeleted(records, "file", "f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4");
 writeFileSync(OUT + "projection_records_state.bin", Y.encodeStateAsUpdate(records));
 
 // The shapes that have stalled a production projection, together in one

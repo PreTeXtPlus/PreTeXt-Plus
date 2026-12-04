@@ -37,6 +37,7 @@
  */
 import type { IframePages } from "@pretextbook/pretext-html/iframe-pages";
 import { rewriteGeneratedImages, type GeneratedImageResolver } from "../generators/previewImages";
+import type { ProjectFile } from "../types/editor";
 
 export type { IframePages };
 
@@ -128,24 +129,64 @@ export interface PrepareIframePagesOptions {
   baseUrl?: string;
   /** As for the main page: where a generated asset's stored picture is. */
   generatedImageUrl?: GeneratedImageResolver;
+  /**
+   * The project's files, to give a page the text of the ones it loads (see
+   * {@link inlineProjectFiles}).
+   */
+  files?: readonly ProjectFile[];
+}
+
+const SCRIPT_FROM_EXTERNAL = /<script\b([^>]*?)\ssrc="external\/([^"]+)"([^>]*)>\s*<\/script>/gi;
+const STYLESHEET_FROM_EXTERNAL = /<link\b[^>]*?\shref="external\/([^"]+)"[^>]*>/gi;
+
+/**
+ * `page` with each script and stylesheet it loads from the external directory
+ * written into it, when that is a text file of the project: `<script
+ * src="external/dots/main.js">` becomes the script's text, and a stylesheet
+ * `<link>` a `<style>`.
+ *
+ * The preview renders from the editor's own pool, so this is what makes an
+ * edit to a file show as it is typed, before anything is saved — the host
+ * would serve the text it last stored. A file the project does not hold as
+ * text (an upload, a web address, a path nothing has) is left to be fetched.
+ * So is whatever a script fetches for itself.
+ */
+export function inlineProjectFiles(page: string, files: readonly ProjectFile[]): string {
+  const text = new Map<string, string>();
+  for (const file of files) if (!file.binary) text.set(file.path, file.source);
+  if (text.size === 0) return page;
+  return page
+    .replace(SCRIPT_FROM_EXTERNAL, (whole, before: string, path: string, after: string) => {
+      const source = text.get(decodeAttribute(path));
+      if (source === undefined) return whole;
+      // Text that would end the element early, or open a comment that swallows it.
+      const safe = source.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
+      return `<script${before}${after} data-ptx-file="${path}">\n${safe}\n</script>`;
+    })
+    .replace(STYLESHEET_FROM_EXTERNAL, (whole, path: string) => {
+      const source = text.get(decodeAttribute(path));
+      if (source === undefined || !/\srel="stylesheet"/i.test(whole)) return whole;
+      return `<style data-ptx-file="${path}">\n${source.replace(/<\/(style)/gi, "<\\/$1")}\n</style>`;
+    });
 }
 
 /**
- * The pages as they should be delivered: each with a `<base>` and with its
+ * The pages as they should be delivered: each with a `<base>`, with its
  * `generated/…` references pointed at the stored pictures, as the main page's
- * are. Returns `pages` itself when there is nothing to do, so an unchanged
+ * are, and with the project's text files it loads written into it. Returns `pages` itself when there is nothing to do, so an unchanged
  * render keeps its identity.
  */
 export function prepareIframePages(
   pages: IframePages,
-  { baseUrl, generatedImageUrl }: PrepareIframePagesOptions = {},
+  { baseUrl, generatedImageUrl, files }: PrepareIframePagesOptions = {},
 ): IframePages {
   const names = Object.keys(pages);
-  if (names.length === 0 || (!baseUrl && !generatedImageUrl)) return pages;
+  if (names.length === 0 || (!baseUrl && !generatedImageUrl && !files?.length)) return pages;
   const prepared: IframePages = {};
   for (const name of names) {
     let page = pages[name];
     if (generatedImageUrl) page = rewriteGeneratedImages(page, generatedImageUrl);
+    if (files?.length) page = inlineProjectFiles(page, files);
     if (baseUrl) {
       // First thing in the head, so it governs every URL after it. A page
       // with no head (never PreTeXt's) is left to inherit.

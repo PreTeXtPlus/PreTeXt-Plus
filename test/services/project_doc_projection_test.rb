@@ -12,6 +12,11 @@ class ProjectDocProjectionTest < ActiveSupport::TestCase
   EXERCISE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb".freeze
   DOENET_EXERCISE_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd".freeze
   GONE_EXERCISE_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc".freeze
+  INTERACTIVE_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee".freeze
+  TEXT_FILE_ID = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1".freeze
+  UPLOADED_FILE_ID = "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2".freeze
+  UNKNOWN_FILE_ID = "f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3".freeze
+  GONE_FILE_ID = "f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4".freeze
 
   def fixture(name)
     File.binread(Rails.root.join("test/fixtures/files/collab/#{name}.bin"))
@@ -271,6 +276,55 @@ class ProjectDocProjectionTest < ActiveSupport::TestCase
     project!
     assert_empty @project.reload.projection_issues
     assert Content.find(DOENET_EXERCISE_ID).interactive?
+  end
+
+  test "an interactive is written as the kind its entry says, with its body and attributes" do
+    ProjectDoc.seed(@project, fixture("projection_records_state"))
+
+    project!
+
+    interactive = Content.find(INTERACTIVE_ID)
+    assert interactive.interactive?
+    assert interactive.pretext_source_format?
+    assert_equal "projected-dots", interactive.ref
+    assert_equal '<slate xml:id="projected-dots-canvas" surface="canvas"/>', interactive.source
+    assert_equal({ "platform" => "javascript", "aspect" => "2:1", "source" => "projected-dots/main.js" }, interactive.attrs)
+  end
+
+  test "a text file is written from the document, at its path" do
+    ProjectDoc.seed(@project, fixture("projection_records_state"))
+
+    project!
+
+    file = Content.find(TEXT_FILE_ID)
+    assert file.project_file?
+    assert_equal "projected-dots/main.js", file.path
+    assert_equal "draw();\n", file.source
+    assert_equal "file_main", file.ref
+  end
+
+  test "an uploaded file's path is projected onto its row, and no row is made for one never uploaded" do
+    upload = @project.files.build(id: UPLOADED_FILE_ID, ref: "file_applet", path: "projected-dots/applet.ggb")
+    upload.attach_file(io: StringIO.new("PK"), filename: "applet.ggb", content_type: "application/zip")
+    upload.save!
+    ProjectDoc.seed(@project, fixture("projection_records_state"))
+
+    project!
+
+    upload.reload
+    assert_equal "projected-dots/moved.ggb", upload.path
+    assert upload.file_attached?, "the bytes stay where the upload put them"
+    assert_not Content.exists?(UNKNOWN_FILE_ID)
+    assert_empty @project.reload.projection_issues
+  end
+
+  test "a file tombstone removes the file" do
+    @project.files.create!(id: GONE_FILE_ID, path: "projected-dots/old.js", source: "")
+    ProjectDoc.seed(@project, fixture("projection_records_state"))
+
+    project!
+
+    assert_not Content.exists?(GONE_FILE_ID)
   end
 
   test "an exercise tombstone removes the exercise" do

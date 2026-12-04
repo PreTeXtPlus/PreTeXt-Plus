@@ -1,7 +1,8 @@
+import { Fragment } from "react";
 import clsx from "clsx";
 import { buildExerciseGroupView, type ExerciseRow, type ExerciseRowGroup } from "../../exerciseView";
 import { useEditorStore } from "../../store/hooks";
-import { isInteractive, isJsInteractive } from "../../interactives";
+import { fileName, filesOfInteractive, isAuthoredInteractive, isInteractive } from "../../interactives";
 
 export interface ExerciseListProps {
   /** Offer "Add one" when empty, which opens the new-exercise form in the editor pane. */
@@ -26,6 +27,8 @@ const ExerciseList = ({ canCreate, group = "exercises" }: ExerciseListProps) => 
   const projectExercises = useEditorStore((s) => s.projectExercises) ?? [];
   const openItem = useEditorStore((s) => s.openItem);
   const openExercise = useEditorStore((s) => s.openExercise);
+  const projectFiles = useEditorStore((s) => s.projectFiles);
+  const openFile = useEditorStore((s) => s.openFile);
   const startCreate = useEditorStore((s) => s.startCreate);
   const resolveExercise = (ref: string) =>
     startCreate({ kind: "exercise", resolveRef: ref, interactive: isInteractives });
@@ -60,9 +63,14 @@ const ExerciseList = ({ canCreate, group = "exercises" }: ExerciseListProps) => 
               const isUnlinked = row.status === "unlinked";
               const isOpen =
                 openItem.kind === "exercise" && openItem.ref === row.ref;
+              // An interactive's files are listed under it: they are the rest of it.
+              const files =
+                isInteractives && isAuthoredInteractive(row.exercise)
+                  ? filesOfInteractive(row.ref, projectFiles)
+                  : [];
               return (
+                <Fragment key={row.ref}>
                 <li
-                  key={row.ref}
                   data-testid={`${noun}-row-${row.ref}`}
                   className={clsx(
                     "flex items-center gap-1.5 py-[3px] pr-1.5 pl-4 min-h-7 border-l-[3px]",
@@ -80,7 +88,7 @@ const ExerciseList = ({ canCreate, group = "exercises" }: ExerciseListProps) => 
                     onClick={() => openExerciseRow(row)}
                     aria-hidden="true"
                   >
-                    {isUnlinked ? "⚠" : isJsInteractive(row.exercise) ? "JS" : isInteractive(row.exercise) ? "DN" : "?"}
+                    {isUnlinked ? "⚠" : isAuthoredInteractive(row.exercise) ? "</>" : isInteractive(row.exercise) ? "DN" : "?"}
                   </span>
                   <button
                     type="button"
@@ -125,6 +133,44 @@ const ExerciseList = ({ canCreate, group = "exercises" }: ExerciseListProps) => 
                     </span>
                   </button>
                 </li>
+                {files.map((file) => {
+                  const isFileOpen = openItem.kind === "file" && openItem.ref === file.ref;
+                  return (
+                    <li
+                      key={file.ref}
+                      data-testid={`file-row-${file.path}`}
+                      className={clsx(
+                        "flex items-center py-px pr-1.5 pl-[52px] min-h-6 border-l-[3px]",
+                        isFileOpen
+                          ? "bg-[#e0e8ff] border-l-blue-600"
+                          : "border-transparent hover:bg-[#e8eaf0]",
+                      )}
+                    >
+                      {file.binary ? (
+                        <span
+                          className="font-mono text-[0.72rem] text-slate-400 overflow-hidden text-ellipsis whitespace-nowrap"
+                          title={`${file.path} (uploaded)`}
+                        >
+                          {fileName(file.path)}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={clsx(
+                            "flex-1 min-w-0 border-none bg-transparent p-0 text-left cursor-pointer font-mono text-[0.72rem] text-slate-600 overflow-hidden text-ellipsis whitespace-nowrap",
+                            isFileOpen && "font-semibold text-slate-800",
+                          )}
+                          onClick={() => openFile(file.ref)}
+                          aria-current={isFileOpen ? "true" : undefined}
+                          title={`Open ${file.path}`}
+                        >
+                          {fileName(file.path)}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+                </Fragment>
               );
             })}
           </ul>

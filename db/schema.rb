@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -127,9 +127,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "preview_input_digest"
+    t.string "path"
     t.index ["project_id", "kind"], name: "index_contents_on_project_id_and_kind"
+    t.index ["project_id", "path"], name: "index_contents_on_project_id_and_path", unique: true, where: "(path IS NOT NULL)"
     t.index ["project_id", "ref"], name: "index_contents_on_project_id_and_ref", unique: true
     t.index ["project_id"], name: "index_contents_on_project_id_unique_root", unique: true, where: "is_root"
+    t.check_constraint "(kind = 6) = (path IS NOT NULL)", name: "contents_only_a_file_has_a_path"
     t.check_constraint "NOT is_root OR kind = 0", name: "contents_root_is_a_division"
     t.check_constraint "kind <> 0 OR division_type IS NOT NULL", name: "contents_division_has_a_type"
   end

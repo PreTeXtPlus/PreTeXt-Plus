@@ -11,6 +11,7 @@ import NewSnippetForm from "./NewSnippetForm";
 import NewAssetForm from "./NewAssetForm";
 import NewExerciseForm from "./NewExerciseForm";
 import NewInteractiveForm from "./NewInteractiveForm";
+import type { InteractiveTemplateFile } from "../../interactives";
 import DuplicateForm, { type DuplicateFields } from "./DuplicateForm";
 
 export interface NewItemPaneProps {
@@ -18,6 +19,8 @@ export interface NewItemPaneProps {
   onCreateSnippet?: (ref: string, sourceFormat: SnippetSourceFormat, title: string) => Promise<Snippet>;
   /** Persist a new exercise — see `NewExerciseForm`. */
   onCreateExercise?: (exercise: Exercise) => Promise<Exercise>;
+  /** Make a new interactive's starting files — see `NewInteractiveForm`'s `onFiles`. */
+  onInteractiveFiles?: (exercise: Exercise, files: InteractiveTemplateFile[]) => Promise<void>;
   onUploadAsset?: (file: File, title?: string, ref?: string) => Promise<Asset>;
   onFetchAssetUrl?: (url: string) => Promise<File>;
   onCreateAuthoredAsset?: (title: string, ref?: string) => Promise<Asset>;
@@ -44,6 +47,7 @@ const KIND_NAMES = {
   snippet: "snippet",
   exercise: "exercise",
   asset: "image",
+  file: "file",
 } as const;
 
 const heading = (request: CreateRequest): string => {
@@ -77,6 +81,7 @@ const heading = (request: CreateRequest): string => {
 const NewItemPane = ({
   onCreateSnippet,
   onCreateExercise,
+  onInteractiveFiles,
   onUploadAsset,
   onFetchAssetUrl,
   onCreateAuthoredAsset,
@@ -214,6 +219,7 @@ const NewItemPane = ({
     body = (
       <NewInteractiveForm
         onCreate={onCreateExercise}
+        onFiles={onInteractiveFiles}
         onCreated={(exercise) => onExerciseCreated(exercise, creating)}
         onCancel={cancelCreate}
         onBusyChange={setIsBusy}

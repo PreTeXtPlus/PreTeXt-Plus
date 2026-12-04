@@ -612,40 +612,88 @@ class ContentTest < ActiveSupport::TestCase
 
   # ---- interactives --------------------------------------------------------
 
-  test "a record of the exercise pool is an interactive when its format is one's" do
+  test "an interactive's source is its PreTeXt body, or DoenetML" do
+    body = '<slate xml:id="dots-canvas" surface="canvas"/>'
+    interactive = projects(:one).exercises.build(kind: :interactive, ref: "dots", source: body,
+      attrs: { "platform" => "javascript", "source" => "dots/main.js" })
+    assert interactive.valid?
+    assert interactive.interactive?
+
+    assert projects(:one).exercises.build(kind: :interactive, ref: "drag", source_format: :doenetml).valid?
+    assert_not projects(:one).exercises.build(kind: :interactive, ref: "tex", source_format: :latex).valid?
+  end
+
+  test "a DoenetML record is an interactive even when it is sent as an exercise" do
     doenet = projects(:one).exercises.build(ref: "drag", source_format: :doenetml, source: "<p>Hi</p>")
     assert doenet.valid?
     assert doenet.interactive?
-
-    script = projects(:one).exercises.build(ref: "dots", source_format: :javascript,
-      source: "const c = document.querySelector('canvas');\r\n", attrs: { "surface" => "canvas" })
-    assert script.valid?
-    assert script.interactive?
-    assert_equal "const c = document.querySelector('canvas');\n", script.source
-
-    # Said outright, the kind still follows the format.
-    assert projects(:one).contents.build(kind: :interactive, ref: "plain").tap(&:valid?).exercise?
-    assert projects(:one).contents.build(kind: :exercise, ref: "act", source_format: :doenetml).tap(&:valid?).interactive?
   end
 
   test "an interactive is saved, found and updated through the project's exercises" do
     project = projects(:one)
-    project.update!(exercises_attributes: [ { ref: "dots", source_format: "javascript", source: "1;" } ])
+    project.update!(exercises_attributes: [ { kind: "interactive", ref: "dots", source: "<slate surface='div'/>" } ])
     interactive = project.contents.find_by!(ref: "dots")
     assert interactive.interactive?
     assert_includes project.interactives, interactive
     assert_includes project.exercises.reload, interactive
 
-    # An update names the row by id and need not repeat the format.
-    project.update!(exercises_attributes: [ { id: interactive.id, source: "2;" } ])
-    assert_equal "2;", interactive.reload.source
+    # An update names the row by id and need not say the kind again.
+    project.update!(exercises_attributes: [ { id: interactive.id, source: "<slate surface='svg'/>" } ])
+    assert_equal "<slate surface='svg'/>", interactive.reload.source
     assert interactive.interactive?
   end
 
-  test "a JavaScript interactive is nothing but an interactive" do
-    assert_not projects(:one).divisions.build(ref: "d", division_type: "section", source_format: :javascript).valid?
-    assert_not projects(:one).snippets.build(ref: "s", source_format: :javascript).valid?
-    assert_not projects(:one).assets.build(ref: "a", kind: :authored_asset, source_format: :javascript).valid?
+  test "the exercises collection sets no kind but its own two" do
+    project = projects(:one)
+    project.update!(exercises_attributes: [ { kind: "division", ref: "sneaky", source: "" } ])
+    assert project.contents.find_by!(ref: "sneaky").exercise?
+  end
+
+  # ---- files ---------------------------------------------------------------
+
+  test "a file is named by its path, and only a file has one" do
+    project = projects(:one)
+    file = project.files.build(path: "dots/main.js", source: "draw();\r\n")
+    assert file.valid?, file.errors.full_messages.to_sentence
+    assert file.project_file?
+    assert file.raw_source_format?
+    assert_match(/\Afile_\h{12}\z/, file.ref)
+    assert_equal "draw();\n", file.source
+    file.save!
+
+    assert_not project.files.build(path: "dots/main.js").valid?, "a path is unique in its project"
+    assert projects(:two).files.build(path: "dots/main.js").valid?
+    assert_not project.snippets.build(ref: "s", path: "a.js").valid?
+
+    [ "", "/abs.js", "../up.js", "a/../b.js", "a//b.js", ".hidden", "a/.git/x", "sp ace.js", "a/", "x" * 201 ].each do |bad|
+      assert_not project.files.build(path: bad).valid?, "#{bad.inspect} should not be a path"
+    end
+    %w[ main.js code/austin/figures.js data_1.json a-b/c.d.e ].each do |good|
+      assert project.files.build(path: good).valid?, "#{good} should be a path"
+    end
+  end
+
+  test "a text file is served as its extension says, and never as a page" do
+    project = projects(:one)
+    assert_equal "text/javascript", project.files.build(path: "a/main.js", source: "1").served_content_type
+    assert_equal "text/css", project.files.build(path: "a/look.css").served_content_type
+    assert_equal "application/json", project.files.build(path: "a/data.json").served_content_type
+    assert_equal "text/plain", project.files.build(path: "a/page.html", source: "<script>x</script>").served_content_type
+    assert_equal "text/plain", project.files.build(path: "a/board.jc").served_content_type
+  end
+
+  test "an uploaded file keeps its bytes and its name, and is not served as a page either" do
+    file = projects(:one).files.build(path: "astroid/astroid.ggb")
+    file.attach_file(io: StringIO.new("PK\x03\x04zip"), filename: "whatever.bin", content_type: "application/zip")
+    file.save!
+    assert_not file.text_file?
+    assert_equal "astroid.ggb", file.external_filename
+    assert_equal "PK\x03\x04zip".b, file.file_body.b
+    assert_equal "application/zip", file.served_content_type
+
+    page = projects(:one).files.build(path: "a/page.html")
+    page.attach_file(io: StringIO.new("<script>1</script>"), filename: "page.html", content_type: "text/html")
+    assert_equal "application/octet-stream", page.served_content_type
   end
 
   test "only an interactive may be DoenetML" do

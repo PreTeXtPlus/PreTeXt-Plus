@@ -415,8 +415,9 @@ build input.
 
 ### Doenet activities (`src/doenet/`, `DoenetEditorPane.tsx`)
 
-An exercise record whose `sourceFormat` is `"doenetml"` (`ExerciseSourceFormat`;
-absent means `"pretext"`, so every older record and collab entry reads as before)
+A record of the exercise pool whose `sourceFormat` is `"doenetml"` (`ExerciseSourceFormat`;
+absent means `"pretext"`, so every older record and collab entry reads as before) is an
+interactive (see "Interactives" below) of a shape of its own: it
 holds DoenetML in `source`, and its `attrs` are the `<interactive>`'s (`width`), not
 an `<exercise>`'s. See `docs/doenet-plan.md`.
 
@@ -475,53 +476,66 @@ an `<exercise>`'s. See `docs/doenet-plan.md`.
 
 ### Interactives (`src/interactives/`)
 
-A record of the exercise pool whose `sourceFormat` is `"javascript"` or `"doenetml"` is
-not an exercise but an interactive (`isInteractive`); the format is its variant. The host
-stores it as its own kind (Rails `Content#kind` `interactive`, derived from the format).
-See `docs/interactives-plan.md`. A Doenet activity is `src/doenet/`; the rest of this
-section is the JavaScript variant, whose `source` is the author's script.
+An interactive is **a PreTeXt body plus files**, placed with `<plus:interactive ref/>`.
+The why (a reading of every `<interactive>` in PreTeXt's sample article) and the status
+are in `docs/interactives-plan.md`.
 
-- **Same pool, own list.** Both kinds share `projectExercises`, the collab `exercises`
-  map and the host hooks (`onCreateExercise`, …), because `<plus:exercise>` and
-  `<plus:interactive>` resolve against the same refs and a Doenet activity is placed by
-  either. `exerciseView.ts` splits the rows (`exerciseRowInGroup`, from each row's
-  `placedAs` tags): the **Interactives** view lists every interactive, the Exercises
-  view the exercises plus any interactive the document places under a wrapper tag.
-  `NewInteractiveForm` creates either variant; `NewExerciseForm` still offers Doenet.
-- **Assembly** (`wrapJsInteractive`): `<interactive platform="javascript">` named by
-  the ref, a `<slate xml:id="<ref>-slate">` of the record's surface (none for
-  `surface="none"`), then `<script>` holding the source in CDATA (`scriptCdata`). Placed
-  only by `<plus:interactive>` — any other tag resolves to a comment — and never run
-  through `expandRefs`. `script` is in `OPAQUE_ELEMENTS`. Multi-file assembly writes
-  `interactives/<ref>.js`.
-- **Size is the placement's.** `width`/`aspect` go on the placeholder and reach the
-  `<interactive>` through `applyPlaceholderAttrs`; the record supplies neither
-  (`JS_INTERACTIVE_UNSTORED_ATTRS`), and the slate has no `aspect` so it inherits.
-- **Files it loads are file assets.** A `.js`/`.css` upload is an ordinary file asset
-  (`isSupportFile`), kept out of `buildProjectAssetView` (the Images list). The record's
-  own `files` attr lists asset refs; `jsInteractiveFiles` turns them into `@source` /
-  `@css` (the assets' `fileRef`s, which PreTeXt and the preview both read from
-  `external/`). `JS_INTERACTIVE_OWN_ATTRS` are `surface`, `script-type`, `files`.
-- **Editing** is the code editor, in the `javascript` `EditorLanguage` (Monaco's own):
-  the record is an `openRecord` in `Editors`, so typing goes through
-  `applyRecordSourceChange` and the collab `Y.Text` like a snippet's. The preview is
-  `assembleExercisePreviewSource` (the bare interactive in a plain article), which the
-  renderer returns as an iframe page and `iframePages.ts` sandboxes. The drawer
-  (`ExerciseSettings`) holds the surface, the files (tick, upload through
-  `onUploadFile` → the host's `onAssetUpload`, delete) and the module switch; it starts
-  closed, except right after creation.
+- **The record** is in the exercise pool (`projectExercises`, the collab `exercises` map,
+  the `onCreateExercise`/… hooks), because `<plus:exercise>` and `<plus:interactive>`
+  resolve against the same refs and a Doenet activity is placed by either. Its `kind` is
+  `"interactive"` (`isInteractive`; a DoenetML record counts whatever it says); the host
+  stores it as a kind of its own. `isAuthoredInteractive` is every interactive but a
+  Doenet activity (`src/doenet/`), which keeps its own shape.
+- **Body and element.** `source` is the *inside* of the `<interactive>` — slates, their
+  layout, instructions — and `attrs` are the element's own attributes (`platform`,
+  `aspect`, `source`, `css`, `version`, …). `wrapInteractive` builds the element around
+  the body with the ref as `xml:id` and `label`; `interactiveWrapperLines` is what the
+  code editor draws, locked, around the buffer. The slate ids are the author's: scripts
+  find slates by id, so nothing generates or renames them. Placed only by
+  `<plus:interactive>`; a placement's attributes (usually `width`) override the record's.
+  The body goes through `expandRefs` like an exercise's, and stays inline in multi-file
+  assembly.
+- **Files** (`interactives/files.ts`, `ProjectFile`, the store's `projectFiles`, the
+  collab `files` map, `RecordKind` `"file"`): what `source`/`css`, a slate's `source` or
+  the script itself names, by `path` in the external directory. An interactive's own are
+  in its folder, `<ref>/<name>` (`filesOfInteractive`); nothing but that convention ties
+  a file to an interactive. A text file's text is its `source`, edited in the code editor
+  through `applyRecordSourceChange` and a `Y.Text` like a snippet's, in the language its
+  ending names (`fileLanguage`: `javascript`, `css`, `json`, `python`, else `raw`). A
+  `binary` file is an upload the host serves at `url`, listed but never opened. A file's
+  `ref` is opaque (`file_…`), never its path: tabs and the collab index key on it, so a
+  rename of the path moves nothing else.
+- **Keeping attributes and files in step** is `Editors`' job: `addInteractiveFile`
+  appends a new `.js`/`.css` to `source`/`css` (`attrsLoadingFile`), `renameFile` and
+  `removeFile` rewrite every interactive naming the path (`attrsWithFileMoved`),
+  `saveExercise` moves the folder when an interactive's ref changes, and removing an
+  interactive removes its folder. `ExerciseSettings` gets these as `fileActions`.
+- **Preview.** An open interactive — or one of its files — previews as
+  `assembleExercisePreviewSource` (the bare interactive in a plain article), under the
+  same preview key, so stepping between body and script keeps the page. PreTeXt's page
+  loads `external/<path>`; `inlineProjectFiles` (in `prepareIframePages`) replaces each
+  such `<script src>`/stylesheet `<link>` with the text from the pool, which is what
+  makes an unsaved edit run. Uploads, URLs and whatever a script fetches itself still
+  come from the host (`external/*path`).
+- **Explorer and drawers.** `exerciseView.ts` splits the pool (`exerciseRowInGroup`, from
+  each row's `placedAs` tags): Interactives lists every interactive, with its files as
+  rows beneath it (`ExerciseList`); Exercises lists exercises plus any interactive the
+  document places under a wrapper tag. `ExerciseSettings` holds platform, aspect,
+  scripts, stylesheets and `settings/InteractiveFiles.tsx`; a file's drawer is
+  `settings/FileSettings.tsx`. Both start closed except right after creation. Duplicate
+  is not offered for an authored interactive (its slate ids would repeat).
 - **Creating** (`create/NewInteractiveForm.tsx`, a `{ kind: "exercise", interactive: true }`
-  request): a template from `JS_INTERACTIVE_TEMPLATES` (canvas, JSXGraph, D3, blank; the
-  two library ones are ES modules importing from a CDN) or a `.js` file read in the
-  browser into the source. The starters find their slate with
-  `querySelector`, not by id, so a rename or an `instance` does not break them.
-  `__tests__/jsInteractives.test.ts` runs every template through the schema.
+  request): a Doenet activity, or a PreTeXt interactive from `INTERACTIVE_TEMPLATES`
+  (Canvas, JSXGraph and D3 on PreTeXt's own platforms, Blank) or a `.js` upload as the
+  canvas template's script. A template builds the body, attributes and files from the
+  ref; the form creates the record, then `onFiles` (`createInteractiveFiles`) its files,
+  then opens it. `__tests__/interactives.test.ts` runs every template through the schema.
 
 ### Collaboration (`src/collab/`)
 
 Optional real-time co-editing via Yjs, activated by passing a `collaboration` prop (`{ doc, awareness, user }`) to `Editors`. The **host owns the transport** — it creates, seeds (`seedDocFromState`), and syncs the `Y.Doc` with its server; the editor only binds to it. `yjs` and `y-protocols` are **peer dependencies** so host and editor share one instance.
 
-- `schema.ts` — doc layout (version 3, `COLLAB_SCHEMA_VERSION`): `divisions` map (key = record id → entry with `xmlId`/`sourceFormat`/`title`/`type`/`attrs` + `Y.Text` body — never the division's element, which is built from those fields), `assets` map (key = record id → LWW metadata + `Y.Text` source — an asset's *bytes* stay with the host, since the doc is replicated to every peer and persisted as an append-only log), `snippets` map (key = record id → LWW `ref`/`title`/`sourceFormat` + `Y.Text` source), `meta` map (`title`, `docinfo`, `useCommonDocinfo`, all LWW), and `deleted` map (tombstones, record id → `"division" | "asset"`). Division *order* lives in parent sources as `<plus:* ref/>` placeholders, so it needs no structure. `seedDocFromState`/`docToState`/`clearDeletions` are exported for hosts.
+- `schema.ts` — doc layout (version 3, `COLLAB_SCHEMA_VERSION`): `divisions` map (key = record id → entry with `xmlId`/`sourceFormat`/`title`/`type`/`attrs` + `Y.Text` body — never the division's element, which is built from those fields), `assets` map (key = record id → LWW metadata + `Y.Text` source — an asset's *bytes* stay with the host, since the doc is replicated to every peer and persisted as an append-only log), `snippets` map (key = record id → LWW `ref`/`title`/`sourceFormat` + `Y.Text` source), `exercises` map (exercises and interactives, the latter with a `kind` field), `files` map (what interactives load: LWW `ref`/`path`/`binary`/`url` + `Y.Text` text), `meta` map (`title`, `docinfo`, `useCommonDocinfo`, all LWW), and `deleted` map (tombstones, record id → `"division" | "asset"`). Division *order* lives in parent sources as `<plus:* ref/>` placeholders, so it needs no structure. `seedDocFromState`/`docToState`/`clearDeletions` are exported for hosts.
 - Tombstones exist because removing an entry from a Y.Map leaves nothing a later save can act on: the peer that removed a record persists that immediately, but if the request never lands, a full reload from the host would resurrect the row. The session leader replays each tombstone as a `_destroy` until the host confirms it, then calls `clearDeletions`. This requires the host's delete to be idempotent — as its create must be, since the same record can be sent by both the acting client and the next bulk save.
 - `bridge.ts` — `CollabBridge` keeps doc ↔ Zustand store equal. Local writes flow through the same `EditorsInner` choke points that update the store (`emitContentChange`, `applyDivision*`, the asset add/update/remove handlers, title/docinfo commits); remote transactions are translated into pure store pool actions (which never fire host persistence callbacks). Origin tags distinguish the two — anything not registered as local is remote. The doc keys assets by record id while the store pool keys them by kind+ref, so the bridge maintains its own index between the two and replays a remote `ref` change as a pool *rename*.
 - `bridge.transact(fn)` (via `collabTransact` in `Editors.tsx`) groups writes that belong together into one update — creating a division and inserting the parent `<plus:* ref/>` that points at it, or renaming an xml:id across division, record, and parent — so peers never observe a placeholder referring to a division they don't have.

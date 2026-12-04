@@ -1,169 +1,105 @@
 /**
- * Interactives: the project records PreTeXt runs in a frame of their own. Which
- * variant one is, is its `sourceFormat` ({@link INTERACTIVE_FORMATS}): a Doenet
- * activity (see `src/doenet/`), or a script the author wrote, which is most of
- * this file — a record whose `source` is the script, placed in the document
- * with `<plus:interactive ref="…"/>` as PreTeXt's
- * `<interactive platform="javascript">`. See `docs/interactives-plan.md`.
+ * Interactives: the project records PreTeXt runs in a frame of their own,
+ * placed in the document with `<plus:interactive ref="…"/>`.
+ *
+ * An interactive is **a PreTeXt body plus files**. The record's `source` is the
+ * inside of its `<interactive>` — slates, their layout, HTML controls,
+ * instructions — and the element itself is built at assembly from the record's
+ * fields, as a division's and an exercise's are (`wrapInteractive` in
+ * sectionUtils): its `ref` as `xml:id` and `label`, its `attrs` as the
+ * `<interactive>`'s own attributes (`platform`, `aspect`, `source`, `css`, …).
+ * The scripts and stylesheets those attributes name are files of the project
+ * (`./files`), each interactive's own in a folder named for it, and edited in
+ * the code editor beside the body.
+ *
+ * That is the shape PreTeXt's own examples have: the body is what the author
+ * lays out, the slate ids are the author's (the script finds its slate by id),
+ * and the platform is an attribute rather than a different kind of thing. See
+ * `docs/interactives-plan.md` for the reading of the sample article behind it.
+ *
+ * A Doenet activity (`src/doenet/`) is the one interactive that is not a
+ * PreTeXt body: its `source` is DoenetML and its slate is generated.
  *
  * An interactive is a kind of its own to the author and to the host (Rails'
  * `Content#kind`), but here it shares the exercise pool: the placeholders that
  * place an exercise are the ones that place an interactive, one namespace of
- * refs, so one pool resolves them, persists them and syncs them. The explorer
- * lists interactives under Interactives; one placed as an exercise is listed
- * with the exercises too. Its `attrs` are the `<interactive>`'s, plus the
- * {@link JS_INTERACTIVE_OWN_ATTRS} that describe the rest of the element.
- *
- * How large it is drawn is not the record's to say: `width` and `aspect` are
- * written where it is placed (`<plus:interactive ref="…" width="60%"
- * aspect="4:3"/>`), as an image's width is, so one interactive can be placed
- * at different sizes.
- *
- * Anything the script needs beside itself — a library, a stylesheet — is a
- * file asset of the project ({@link isSupportFile}), uploaded and stored as an
- * image is, and named by the record's `files`. Assembly writes those as the
- * interactive's `@source` and `@css`, which PreTeXt reads from the external
- * directory, where every file asset already goes.
- *
- * The script is written into the document — inside the interactive's
- * `<script>`, which PreTeXt puts at the end of the interactive's own page —
- * rather than kept as a file named by `@source`: the document then builds and
- * previews with nothing beside it, and the preview shows the script as typed.
+ * refs, so one pool resolves them, persists them and syncs them. `kind` on the
+ * record says which it is.
  */
-import type { Asset, Exercise } from "../types/editor";
+import type { Exercise } from "../types/editor";
+import { interactiveFolder } from "./files";
 
-/** What an interactive's script draws on: PreTeXt's `slate/@surface`, or no slate at all. */
-export const JS_SURFACES = ["canvas", "div", "svg", "none"] as const;
-export type JsSurface = (typeof JS_SURFACES)[number];
-
-export const JS_SURFACE_LABELS: Record<JsSurface, string> = {
-  canvas: "Canvas",
-  div: "Div (an empty box)",
-  svg: "SVG",
-  none: "None (the script builds its own page)",
-};
-
-/**
- * The entries of a JavaScript interactive's `attrs` that are not attributes of
- * its `<interactive>`: `surface` is its slate's ({@link JsSurface}),
- * `script-type` its `<script>`'s `@type` (`module` for an ES module), and
- * `files` the refs of the file assets loaded before the script
- * ({@link jsInteractiveFileRefs}).
- */
-export const JS_INTERACTIVE_OWN_ATTRS: readonly string[] = ["surface", "script-type", "files"];
-
-/**
- * Attributes of the `<interactive>` that a record never supplies, whatever its
- * `attrs` hold: the size belongs to each placement, and `source`/`css` are
- * built from the record's `files`.
- */
-export const JS_INTERACTIVE_UNSTORED_ATTRS: readonly string[] = ["platform", "width", "aspect", "source", "css"];
-
-/** The refs of the file assets an interactive loads, in the order it loads them. */
-export const jsInteractiveFileRefs = (attrs: Record<string, string> | undefined): string[] =>
-  (attrs?.files ?? "").split(/[\s,]+/).filter(Boolean);
-
-/** The extensions of a file an interactive can load: scripts, then stylesheets. */
-const SCRIPT_FILE_EXTENSIONS: readonly string[] = ["js", "mjs"];
-const STYLE_FILE_EXTENSIONS: readonly string[] = ["css"];
-
-/** What `<input type="file">` offers for a support file. */
-export const SUPPORT_FILE_ACCEPT = ".js,.mjs,.css,text/javascript,application/javascript,text/css";
-
-const fileExtension = (asset: Pick<Asset, "extension" | "fileRef">): string =>
-  (asset.extension || /\.([^.]+)$/.exec(asset.fileRef ?? "")?.[1] || "").toLowerCase();
-
-/** A file asset that is a stylesheet. */
-export const isStyleFile = (asset: Pick<Asset, "isFile" | "extension" | "fileRef">): boolean =>
-  !!asset.isFile && STYLE_FILE_EXTENSIONS.includes(fileExtension(asset));
-
-/**
- * A file asset that is not an image but a file an interactive loads — a script
- * or a stylesheet. The explorer keeps these out of Images; an interactive's
- * settings list them.
- */
-export const isSupportFile = (asset: Pick<Asset, "isFile" | "extension" | "fileRef">): boolean =>
-  !!asset.isFile &&
-  (SCRIPT_FILE_EXTENSIONS.includes(fileExtension(asset)) || isStyleFile(asset));
-
-/**
- * The `source` and `css` of an interactive's `<interactive>`: the external
- * filenames of the file assets its record names, scripts in one and
- * stylesheets in the other, each in the order named. `missing` are the refs
- * with no such file in the project.
- */
-export function jsInteractiveFiles(
-  attrs: Record<string, string> | undefined,
-  assets: readonly Asset[],
-): { source: string[]; css: string[]; missing: string[] } {
-  const out = { source: [] as string[], css: [] as string[], missing: [] as string[] };
-  for (const ref of jsInteractiveFileRefs(attrs)) {
-    const asset = assets.find((a) => a.ref === ref);
-    if (!asset || !isSupportFile(asset) || !asset.fileRef) out.missing.push(ref);
-    else (isStyleFile(asset) ? out.css : out.source).push(asset.fileRef);
-  }
-  return out;
-}
-
-/**
- * The source formats that make a record of the exercise pool an interactive
- * rather than an exercise — the variants of an interactive. The host stores
- * such a record as a kind of its own (`interactive`), told from this.
- */
-export const INTERACTIVE_FORMATS = ["javascript", "doenetml"] as const;
-export type InteractiveFormat = (typeof INTERACTIVE_FORMATS)[number];
-
-/** What each variant is called where an author chooses or reads one. */
-export const INTERACTIVE_FORMAT_LABELS: Record<InteractiveFormat, string> = {
-  javascript: "JavaScript",
-  doenetml: "Doenet activity",
-};
+export * from "./files";
 
 /**
  * Whether a record is an interactive: something PreTeXt runs in a frame of its
  * own, placed bare with `<plus:interactive>`. A Doenet activity is one that may
  * also be *placed* as an exercise (`<plus:exercise>` and the project-likes wrap
  * it); that is the placement's choice, and the record is the same either way.
+ * A DoenetML record is an interactive whatever it says: one stored before the
+ * kind existed says nothing.
  */
-export const isInteractive = (record: Pick<Exercise, "sourceFormat"> | undefined | null): boolean =>
-  (INTERACTIVE_FORMATS as readonly string[]).includes(record?.sourceFormat ?? "");
+export const isInteractive = (record: Pick<Exercise, "kind" | "sourceFormat"> | undefined | null): boolean =>
+  record?.kind === "interactive" || record?.sourceFormat === "doenetml";
 
-/** An interactive written in JavaScript: the variant edited as text, in the code editor. */
-export const isJsInteractive = (record: Pick<Exercise, "sourceFormat"> | undefined | null): boolean =>
-  record?.sourceFormat === "javascript";
+/**
+ * An interactive the author writes as PreTeXt: its body is edited as text, in
+ * the code editor, with its files beside it. Every interactive but a Doenet
+ * activity.
+ */
+export const isAuthoredInteractive = (record: Pick<Exercise, "kind" | "sourceFormat"> | undefined | null): boolean =>
+  isInteractive(record) && record?.sourceFormat !== "doenetml";
 
-/** The record's slate surface; a canvas when it names none (or one unknown here). */
-export function jsSurface(attrs: Record<string, string> | undefined): JsSurface {
-  const surface = attrs?.surface;
-  return (JS_SURFACES as readonly string[]).includes(surface ?? "") ? (surface as JsSurface) : "canvas";
-}
+/**
+ * The attributes of an `<interactive>` a record never supplies, whatever its
+ * `attrs` hold: the element's two names are the record's ref.
+ */
+export const INTERACTIVE_UNSTORED_ATTRS: readonly string[] = ["xml:id", "label"];
 
-/** The `xml:id` of the slate — the HTML `id` of the element the script draws on. */
-export const jsSlateId = (ref: string): string => `${ref}-slate`;
+/** PreTeXt's `interactive/@platform` values an author writes a body for. */
+export const INTERACTIVE_PLATFORMS = ["javascript", "jsxgraph", "d3", "geogebra", "sage"] as const;
+export type InteractivePlatform = (typeof INTERACTIVE_PLATFORMS)[number];
 
-/** The directory (beside the main file) holding one `.js` file per interactive. */
-export const INTERACTIVE_SOURCE_DIR = "interactives";
+export const INTERACTIVE_PLATFORM_LABELS: Record<InteractivePlatform, string> = {
+  javascript: "JavaScript",
+  jsxgraph: "JSXGraph",
+  d3: "D3",
+  geogebra: "GeoGebra",
+  sage: "Sage",
+};
 
-/** A script as the content of `<script>`: one CDATA section, as {@link toCdata} in sectionUtils. */
-export const scriptCdata = (source: string): string =>
-  `<![CDATA[${source.replace(/\]\]>/g, "]]]]><![CDATA[>")}]]>`;
-
-/** One starting point offered when an interactive is created. */
-export interface JsInteractiveTemplate {
-  id: string;
-  label: string;
-  description: string;
-  attrs: Record<string, string>;
+/** One file a template starts an interactive with: its name in the folder, and its text. */
+export interface InteractiveTemplateFile {
+  name: string;
   source: string;
 }
 
-// The version PreTeXt's own `platform="jsxgraph"` loads.
-const JSXGRAPH = "https://cdn.jsdelivr.net/npm/jsxgraph@1.8.0/distrib";
-const D3_MODULE = "https://cdn.jsdelivr.net/npm/d3@7/+esm";
+/** What a template makes of a new interactive, given the ref it will have. */
+export interface InteractiveDraft {
+  attrs: Record<string, string>;
+  /** The inside of the `<interactive>`. */
+  source: string;
+  files: InteractiveTemplateFile[];
+}
 
-const CANVAS_STARTER = `// The canvas PreTeXt makes for this interactive. It is the only canvas on the
-// interactive's page, which is a page of its own inside the document.
-const canvas = document.querySelector("canvas");
+/** One starting point offered when an interactive is created. */
+export interface InteractiveTemplate {
+  id: string;
+  label: string;
+  description: string;
+  /**
+   * The draft for an interactive named `ref`. The slate ids and the file paths
+   * are made from the ref, so they are unique in the document from the start;
+   * they are the author's from then on, and a later rename of the interactive
+   * does not touch the ids.
+   */
+  build: (ref: string) => InteractiveDraft;
+}
+
+const lines = (...parts: string[]): string => parts.join("\n");
+
+const CANVAS_SCRIPT = (slateId: string): string => `// The canvas is the slate in this interactive's PreTeXt, found by its id.
+const canvas = document.getElementById("${slateId}");
 const ctx = canvas.getContext("2d");
 
 function resize() {
@@ -179,9 +115,6 @@ function draw() {
   ctx.beginPath();
   ctx.arc(point.x * canvas.width, point.y * canvas.height, 12, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.fillStyle = "#111827";
-  ctx.font = "16px sans-serif";
-  ctx.fillText("Click anywhere to move the point.", 12, 24);
 }
 
 canvas.addEventListener("click", (event) => {
@@ -195,20 +128,9 @@ resize();
 draw();
 `;
 
-const JSXGRAPH_STARTER = `// This script is an ES module (see the settings), so it can import JSXGraph
-// from the web. To ship the library with your project instead, upload it
-// under Files in the settings and use the global JXG.
-import JXG from "${JSXGRAPH}/jsxgraphcore.mjs";
-
-const stylesheet = document.createElement("link");
-stylesheet.rel = "stylesheet";
-stylesheet.href = "${JSXGRAPH}/jsxgraph.css";
-document.head.appendChild(stylesheet);
-
-const box = document.querySelector("div[id$='-slate']");
-box.classList.add("jxgbox");
-
-const board = JXG.JSXGraph.initBoard(box.id, {
+const JSXGRAPH_SCRIPT = (slateId: string): string => `// PreTeXt loads JSXGraph for this interactive (its platform is "jsxgraph").
+// The board is the slate in the interactive's PreTeXt, found by its id.
+const board = JXG.JSXGraph.initBoard("${slateId}", {
   boundingbox: [-5, 5, 5, -5],
   axis: true,
   showCopyright: false,
@@ -218,13 +140,11 @@ const a = board.create("slider", [[-4, 4], [0, 4], [-3, 1, 3]], { name: "a" });
 board.create("functiongraph", [(x) => a.Value() * x * x], { strokeWidth: 2 });
 `;
 
-const D3_STARTER = `// This script is an ES module (see the settings), so it can import D3 from the
-// web. To ship the library with your project instead, upload it under Files
-// in the settings and use the global d3.
-import * as d3 from "${D3_MODULE}";
-
-const svg = d3.select("svg");
-const { width, height } = svg.node().getBoundingClientRect();
+const D3_SCRIPT = (slateId: string): string => `// PreTeXt loads D3 for this interactive (its platform is "d3", version 7).
+// The drawing goes in the slate of the interactive's PreTeXt, found by its id.
+const box = document.getElementById("${slateId}");
+const { width, height } = box.getBoundingClientRect();
+const svg = d3.select(box).append("svg").attr("width", width).attr("height", height);
 
 const points = d3.range(12).map(() => ({ x: Math.random() * width, y: Math.random() * height }));
 
@@ -242,42 +162,75 @@ svg.selectAll("circle")
   }));
 `;
 
-const BLANK_STARTER = `// This script runs at the end of the interactive's own page.
-const message = document.createElement("p");
-message.textContent = "Hello from JavaScript.";
-document.body.appendChild(message);
+const BLANK_SCRIPT = `// This script runs on the interactive's own page, after its slates are drawn.
 `;
 
-export const JS_INTERACTIVE_TEMPLATES: readonly JsInteractiveTemplate[] = [
+/** The Canvas template around a script of the author's own: what an uploaded `.js` starts as. */
+export function canvasInteractiveDraft(ref: string, script?: string): InteractiveDraft {
+  const slate = `${ref}-canvas`;
+  return {
+    attrs: { platform: "javascript", aspect: "2:1", source: `${interactiveFolder(ref)}main.js` },
+    source: lines(
+      `<slate xml:id="${slate}" surface="canvas" aspect="2:1"/>`,
+      "<instructions>",
+      "  <p>Click anywhere to move the point.</p>",
+      "</instructions>",
+    ),
+    files: [{ name: "main.js", source: script ?? CANVAS_SCRIPT(slate) }],
+  };
+}
+
+export const INTERACTIVE_TEMPLATES: readonly InteractiveTemplate[] = [
   {
     id: "canvas",
     label: "Canvas",
     description: "Plain JavaScript drawing on an HTML canvas.",
-    attrs: { surface: "canvas" },
-    source: CANVAS_STARTER,
+    build: (ref) => canvasInteractiveDraft(ref),
   },
   {
     id: "jsxgraph",
     label: "JSXGraph",
-    description: "A JSXGraph board. The script imports the library from the web.",
-    attrs: { surface: "div", "script-type": "module" },
-    source: JSXGRAPH_STARTER,
+    description: "A JSXGraph board. PreTeXt loads the library.",
+    build: (ref) => {
+      const slate = `${ref}-board`;
+      return {
+        attrs: { platform: "jsxgraph", aspect: "1:1", source: `${interactiveFolder(ref)}main.js` },
+        source: lines(
+          `<slate xml:id="${slate}" surface="jsxboard" aspect="1:1"/>`,
+          "<instructions>",
+          "  <p>Drag the slider to change the parabola.</p>",
+          "</instructions>",
+        ),
+        files: [{ name: "main.js", source: JSXGRAPH_SCRIPT(slate) }],
+      };
+    },
   },
   {
     id: "d3",
     label: "D3",
-    description: "D3 drawing in an SVG. The script imports the library from the web.",
-    attrs: { surface: "svg", "script-type": "module" },
-    source: D3_STARTER,
+    description: "A D3 drawing. PreTeXt loads the library.",
+    build: (ref) => {
+      const slate = `${ref}-chart`;
+      return {
+        attrs: { platform: "d3", version: "7", aspect: "2:1", source: `${interactiveFolder(ref)}main.js` },
+        source: lines(
+          `<slate xml:id="${slate}" surface="div" aspect="2:1"/>`,
+          "<instructions>",
+          "  <p>Drag the circles.</p>",
+          "</instructions>",
+        ),
+        files: [{ name: "main.js", source: D3_SCRIPT(slate) }],
+      };
+    },
   },
   {
     id: "blank",
-    label: "Blank page",
-    description: "No slate: the script builds everything on the page itself.",
-    attrs: { surface: "none" },
-    source: BLANK_STARTER,
+    label: "Blank",
+    description: "One empty slate and an empty script, to build on.",
+    build: (ref) => ({
+      attrs: { platform: "javascript", aspect: "2:1", source: `${interactiveFolder(ref)}main.js` },
+      source: `<slate xml:id="${ref}-slate" surface="div" aspect="2:1"/>`,
+      files: [{ name: "main.js", source: BLANK_SCRIPT }],
+    }),
   },
 ];
-
-/** The attributes an uploaded script starts with: the Canvas template's. */
-export const JS_INTERACTIVE_DEFAULT_ATTRS: Readonly<Record<string, string>> = JS_INTERACTIVE_TEMPLATES[0].attrs;

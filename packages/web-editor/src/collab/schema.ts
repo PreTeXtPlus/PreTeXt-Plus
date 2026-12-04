@@ -29,10 +29,16 @@
  *   the body is a nested `Y.Text` under `"source"`, like a division's. A
  *   client that predates exercises ignores the map, so adding it needed no
  *   version bump.
+ *   An interactive is in this map too, told apart by its `kind` field.
+ * - `doc.getMap("files")`: key → `Y.Map` entry per project file (what an
+ *   interactive loads), keyed by record id. `ref`, `path`, `binary`, `url`
+ *   and `contentType` are fields; a text file's text is a nested `Y.Text`
+ *   under `"source"`. A binary file's bytes stay with the host, as an asset's
+ *   do. A client that predates files ignores the map.
  * - `doc.getMap("meta")`: document-wide fields — `title`, `docinfo`,
  *   `useCommonDocinfo`, `language` — all last-writer-wins values.
  * - `doc.getMap("deleted")`: tombstones, record id → `"division"` | `"asset"` |
- *   `"snippet"` | `"exercise"`. Removing an entry from a Y.Map is not by itself something the
+ *   `"snippet"` | `"exercise"` | `"file"`. Removing an entry from a Y.Map is not by itself something the
  *   host can observe later: the peer that removed a division persists that
  *   removal immediately, but if its request never lands, nothing in the doc
  *   would ever ask again and a full reload would resurrect the row. A
@@ -54,7 +60,16 @@
 import * as Y from "yjs";
 import { normalizeLineEndings } from "../lineEndings";
 import type { DivisionType } from "../types/sections";
-import type { Asset, Exercise, ExerciseSourceFormat, Snippet, SnippetSourceFormat, SourceFormat } from "../types/editor";
+import type {
+  Asset,
+  Exercise,
+  ExercisePoolKind,
+  ExerciseSourceFormat,
+  ProjectFile,
+  Snippet,
+  SnippetSourceFormat,
+  SourceFormat,
+} from "../types/editor";
 
 /**
  * The version of the layout above. Bump it whenever a change means a client
@@ -101,8 +116,11 @@ export type CollabSnippetSnapshot = Snippet & { id: string };
  */
 export type CollabExerciseSnapshot = Exercise & { id: string };
 
+/** One project file as it crosses the doc boundary: a {@link ProjectFile} with its `id`. */
+export type CollabFileSnapshot = ProjectFile & { id: string };
+
 /** Which collection a tombstone refers to, so the host can route its delete. */
-export type CollabDeletedKind = "division" | "asset" | "snippet" | "exercise";
+export type CollabDeletedKind = "division" | "asset" | "snippet" | "exercise" | "file";
 
 /** A record removed during the session, kept so the delete can be re-sent. */
 export interface CollabDeletion {
@@ -123,6 +141,8 @@ export interface CollabDocState {
   snippets?: CollabSnippetSnapshot[];
   /** Optional: a project may have no exercises, and a host need not seed them. */
   exercises?: CollabExerciseSnapshot[];
+  /** Optional: a project may have no files, and a host need not seed them. */
+  files?: CollabFileSnapshot[];
   /**
    * Tombstones. Meaningless in a seed (a fresh doc has deleted nothing) and
    * ignored by {@link seedDocFromState}; always present in `docToState` output.
@@ -135,6 +155,7 @@ export interface CollabDocSnapshot extends CollabDocState {
   assets: CollabAssetSnapshot[];
   snippets: CollabSnippetSnapshot[];
   exercises: CollabExerciseSnapshot[];
+  files: CollabFileSnapshot[];
   deleted: CollabDeletion[];
 }
 
@@ -149,6 +170,9 @@ export const getSnippetsMap = (doc: Y.Doc): Y.Map<Y.Map<unknown>> =>
 
 export const getExercisesMap = (doc: Y.Doc): Y.Map<Y.Map<unknown>> =>
   doc.getMap<Y.Map<unknown>>("exercises");
+
+export const getFilesMap = (doc: Y.Doc): Y.Map<Y.Map<unknown>> =>
+  doc.getMap<Y.Map<unknown>>("files");
 
 export const getMetaMap = (doc: Y.Doc): Y.Map<unknown> =>
   doc.getMap<unknown>("meta");
@@ -320,12 +344,34 @@ export const applyExerciseFields = (
   exercise: Exercise,
 ): void => {
   applyField(entry, "ref", exercise.ref);
+  applyField(entry, "kind", exercise.kind);
   applyField(entry, "title", exercise.title);
   applyField(entry, "sourceFormat", exercise.sourceFormat);
   // An exercise's attributes are a whole: an empty object means "no
   // attributes", so it clears the field, where only `undefined` leaves it.
   if (exercise.attrs === undefined) return;
   applyField(entry, "attrs", Object.keys(exercise.attrs).length > 0 ? exercise.attrs : null);
+};
+
+/**
+ * Build a files-map entry: last-writer-wins fields + `Y.Text` body. A binary
+ * file has a text too, empty, so every entry reads alike; its bytes stay with
+ * the host, as an asset's do.
+ */
+export const makeFileEntry = (file: ProjectFile): Y.Map<unknown> => {
+  const entry = new Y.Map<unknown>();
+  applyFileFields(entry, file);
+  entry.set("source", makeText(file.binary ? "" : file.source));
+  return entry;
+};
+
+/** Write a file's fields onto an entry. See {@link applyAssetFields}. */
+export const applyFileFields = (entry: Y.Map<unknown>, file: ProjectFile): void => {
+  applyField(entry, "ref", file.ref);
+  applyField(entry, "path", file.path);
+  applyField(entry, "binary", file.binary);
+  applyField(entry, "url", file.url);
+  applyField(entry, "contentType", file.contentType);
 };
 
 /** The `Y.Text` holding a division's source, or undefined if absent. */
@@ -401,8 +447,20 @@ export const exerciseEntryToSnapshot = (
   ref: String(entry.get("ref") ?? ""),
   title: entry.get("title") as string | undefined,
   source: getEntryText(entry)?.toString() ?? "",
+  kind: entry.get("kind") as ExercisePoolKind | undefined,
   attrs: entry.get("attrs") as Record<string, string> | undefined,
   sourceFormat: entry.get("sourceFormat") as ExerciseSourceFormat | undefined,
+});
+
+/** Read one files-map entry back into plain data. */
+export const fileEntryToSnapshot = (id: string, entry: Y.Map<unknown>): CollabFileSnapshot => ({
+  id,
+  ref: String(entry.get("ref") ?? ""),
+  path: String(entry.get("path") ?? ""),
+  source: getEntryText(entry)?.toString() ?? "",
+  binary: (entry.get("binary") as boolean | undefined) || undefined,
+  url: entry.get("url") as string | undefined,
+  contentType: entry.get("contentType") as string | undefined,
 });
 
 /**
@@ -438,6 +496,10 @@ export const seedDocFromState = (doc: Y.Doc, state: CollabDocState): void => {
     for (const exercise of state.exercises ?? []) {
       exercises.set(exercise.id, makeExerciseEntry(exercise));
     }
+    const files = getFilesMap(doc);
+    for (const file of state.files ?? []) {
+      files.set(file.id, makeFileEntry(file));
+    }
   });
 };
 
@@ -460,6 +522,10 @@ export const docToState = (doc: Y.Doc): CollabDocSnapshot => {
   getExercisesMap(doc).forEach((entry, id) => {
     exercises.push(exerciseEntryToSnapshot(id, entry));
   });
+  const files: CollabFileSnapshot[] = [];
+  getFilesMap(doc).forEach((entry, id) => {
+    files.push(fileEntryToSnapshot(id, entry));
+  });
   const deleted: CollabDeletion[] = [];
   getDeletedMap(doc).forEach((kind, id) => {
     deleted.push({ id, kind });
@@ -473,6 +539,7 @@ export const docToState = (doc: Y.Doc): CollabDocSnapshot => {
     assets,
     snippets,
     exercises,
+    files,
     deleted,
   };
 };

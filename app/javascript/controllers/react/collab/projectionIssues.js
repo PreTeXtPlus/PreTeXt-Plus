@@ -9,6 +9,7 @@ const KIND_LABELS = {
   asset: "Image",
   snippet: "Snippet",
   exercise: "Exercise",
+  file: "File",
 };
 
 /** One sentence for an issue, in the author's words. */

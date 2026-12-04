@@ -33,7 +33,7 @@ class ProjectDocProjection
   # can read a document but not write one. That is cheap and safe: a delete is
   # idempotent, so re-sending one costs nothing, and the map grows by one short
   # entry per record ever removed.
-  DELETABLE_KINDS = %w[ division asset snippet exercise ].freeze
+  DELETABLE_KINDS = %w[ division asset snippet exercise file ].freeze
 
   # The four record maps, with the nested-attributes collection each projects
   # into and the key its entry keeps the ref under (a division's is its xml:id).
@@ -41,14 +41,16 @@ class ProjectDocProjection
     "division" => { map: "divisions", collection: :divisions_attributes, ref_key: "xmlId" },
     "snippet" => { map: "snippets", collection: :snippets_attributes, ref_key: "ref" },
     "exercise" => { map: "exercises", collection: :exercises_attributes, ref_key: "ref" },
-    "asset" => { map: "assets", collection: :assets_attributes, ref_key: "ref" }
+    "asset" => { map: "assets", collection: :assets_attributes, ref_key: "ref" },
+    "file" => { map: "files", collection: :files_attributes, ref_key: "ref" }
   }.freeze
 
   # What the document calls a row of each kind that it has its own word for.
   DOCUMENT_KINDS = {
     "file_asset" => "asset",
     "authored_asset" => "asset",
-    "interactive" => "exercise"
+    "interactive" => "exercise",
+    "project_file" => "file"
   }.freeze
 
   # Where a row whose ref is wanted by another record waits while the two trade
@@ -62,7 +64,8 @@ class ProjectDocProjection
     "division" => "division",
     "asset" => "image",
     "snippet" => "snippet",
-    "exercise" => "exercise"
+    "exercise" => "exercise",
+    "file" => "file"
   }.freeze
 
   INVALID_REF_REASON = "Its ID isn't valid. IDs start with a letter and use only letters, numbers, - and _"
@@ -151,7 +154,7 @@ class ProjectDocProjection
 
   # Read the document and decide, record by record, what can be written.
   def plan(doc)
-    maps = %w[ meta deleted divisions snippets exercises assets ].to_h { |name| [ name, read_map(doc, name) ] }
+    maps = %w[ meta deleted divisions snippets exercises assets files ].to_h { |name| [ name, read_map(doc, name) ] }
     existing = existing_rows
 
     candidates = KINDS.flat_map do |kind, spec|
@@ -188,6 +191,9 @@ class ProjectDocProjection
       # upload never landed, and projecting it would build a fileless asset
       # out of nothing.
       next if kind == "asset" && row.nil?
+      # Likewise an uploaded file: its row is made by the upload. A text file is
+      # made here, from its text.
+      next if kind == "file" && row.nil? && entry["binary"]
       if row && row[:kind] != kind
         issue!(kind, id, nil, "It clashes with another item in this project. Please email support@pretext.plus",
                detail: "id belongs to a #{row[:kind]}")
@@ -327,7 +333,7 @@ class ProjectDocProjection
   # After a failed nested save every record that was validated still carries
   # its own errors; the ones that have any are the ones that were refused.
   def invalid_records
-    %i[ divisions snippets exercises assets ].flat_map do |name|
+    %i[ divisions snippets exercises assets files ].flat_map do |name|
       @project.association(name).target.select { |record| record.errors.any? }
     end
   end
@@ -405,6 +411,17 @@ class ProjectDocProjection
     attributes[:title] = entry["title"].to_s if entry.key?("title")
     attributes[:division_type] = entry["type"] if entry["type"].present?
     attributes[:attrs] = entry["attrs"] if entry["attrs"].is_a?(Hash)
+    # Which kind of the pool it is. An entry from before interactives were a
+    # kind says nothing, and its row keeps the kind it has.
+    attributes[:kind] = entry["kind"] if Content::EXERCISE_POOL_KINDS.include?(entry["kind"])
+    attributes
+  end
+
+  # A file an interactive loads: where it is, and its text. An upload has no
+  # text here -- its bytes are with the host -- so only its path is projected.
+  def file_attributes(id, entry)
+    attributes = { id: id, ref: entry["ref"].to_s, path: entry["path"].to_s }
+    attributes[:source] = source_of(entry) unless entry["binary"]
     attributes
   end
 
@@ -432,6 +449,17 @@ class ProjectDocProjection
     attributes[:title] = entry["title"].to_s if entry.key?("title")
     attributes[:source_format] = entry["sourceFormat"].to_s if entry["sourceFormat"].present?
     attributes[:attrs] = entry["attrs"] if entry["attrs"].is_a?(Hash)
+    # Which kind of the pool it is. An entry from before interactives were a
+    # kind says nothing, and its row keeps the kind it has.
+    attributes[:kind] = entry["kind"] if Content::EXERCISE_POOL_KINDS.include?(entry["kind"])
+    attributes
+  end
+
+  # A file an interactive loads: where it is, and its text. An upload has no
+  # text here -- its bytes are with the host -- so only its path is projected.
+  def file_attributes(id, entry)
+    attributes = { id: id, ref: entry["ref"].to_s, path: entry["path"].to_s }
+    attributes[:source] = source_of(entry) unless entry["binary"]
     attributes
   end
 

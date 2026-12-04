@@ -94,6 +94,8 @@ module Content::AttachedFiles
   # multiple Content rows with different refs (see Project#full_dup).
   def external_filename
     return nil unless file_attached?
+    # A file is named by its path, which carries its own extension.
+    return File.basename(path) if project_file?
 
     file_extension ? "#{ref}.#{file_extension}" : ref
   end

@@ -6,7 +6,7 @@ import { markdownConfig } from "./markdownConfig";
 import { texConfig } from "./texConfig";
 import { asymptoteConfig } from "./asymptoteConfig";
 import { pythonConfig } from "./pythonConfig";
-import { javascriptConfig } from "./javascriptConfig";
+import { cssConfig, javascriptConfig, jsonConfig } from "./javascriptConfig";
 import { rawConfig } from "./rawConfig";
 
 export const editorConfigs: Record<EditorLanguage, FormatEditorConfig> = {
@@ -17,6 +17,8 @@ export const editorConfigs: Record<EditorLanguage, FormatEditorConfig> = {
   asymptote: asymptoteConfig,
   python: pythonConfig,
   javascript: javascriptConfig,
+  css: cssConfig,
+  json: jsonConfig,
   raw: rawConfig,
 };
 
