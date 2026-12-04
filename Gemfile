@@ -97,7 +97,7 @@ gem "cancancan", "~> 3.7"
 
 gem "kaminari", "~> 1.3"
 
-gem "rubyzip", "~> 3.6"
+gem "rubyzip", "~> 3.7"
 
 gem "honeybadger", "~> 6.10"
 
