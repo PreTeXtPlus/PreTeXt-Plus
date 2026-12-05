@@ -4,10 +4,11 @@ export type SourceFormat = "pretext" | "latex" | "markdown";
 /**
  * What the code editor treats a buffer as: a prose {@link SourceFormat}, or a
  * drawing language — TeX, Asymptote, Python (Sage) — of a generated asset whose
- * source is not PreTeXt. Only the code editor and its menus deal in this;
- * everything else is about a record's format.
+ * source is not PreTeXt, or the language of a file an interactive loads
+ * (JavaScript, CSS, JSON; any other is `raw`, plain text). Only the code editor
+ * and its menus deal in this; everything else is about a record's format.
  */
-export type EditorLanguage = SnippetSourceFormat | "tex" | "asymptote" | "python";
+export type EditorLanguage = SnippetSourceFormat | "tex" | "asymptote" | "python" | "javascript" | "css" | "json";
 
 /**
  * The format of a snippet's source: a prose {@link SourceFormat}, or `raw` --
@@ -183,21 +184,39 @@ export interface Snippet {
 }
 
 /**
- * What an exercise record's `source` is written in: PreTeXt (the children of
- * its `<exercise>`, written by the exercise designer) or DoenetML (a Doenet
- * activity, edited in Doenet's editor — see `src/doenet/`). Absent means
- * PreTeXt, so every record stored before the field existed reads as before.
+ * What a record of the exercise pool is written in. `pretext` (or absent, as
+ * on every record stored before the field) is the children of its element: an
+ * `<exercise>`'s, written by the exercise designer, or an `<interactive>`'s,
+ * written in the code editor. `doenetml` is a Doenet activity, edited in
+ * Doenet's editor (`src/doenet/`), which is always an interactive.
  */
 export type ExerciseSourceFormat = "pretext" | "doenetml";
 
 /**
- * An interactive exercise owned by a single project, placed wherever it's
+ * Which of the exercise pool's two kinds a record is. Absent means an
+ * exercise, unless its format is DoenetML (see `isInteractive` in
+ * `src/interactives/`). The host stores the two as kinds of their own.
+ */
+export type ExercisePoolKind = "exercise" | "interactive";
+
+/**
+ * A record of the exercise pool: an exercise, or an interactive (by its
+ * {@link ExerciseSourceFormat}). The two share a pool, and so this type,
+ * because the same placeholders resolve against both.
+ *
+ * An exercise is owned by a single project and placed wherever it's
  * referenced by `<plus:exercise ref="..."/>`. Stored like a {@link Division}:
  * `source` is the exercise's *body* -- the children of its `<exercise>` -- and
  * the element itself is built from the record's fields when the project is
  * assembled (`ref` as its `xml:id` and `label`, `title` as its `<title>`,
  * `attrs` as its other attributes). Edited with the exercise designer, never
  * as text, so its source is always PreTeXt.
+ *
+ * An interactive (`kind: "interactive"`) is stored the same way around its own
+ * element: `source` is the inside of its `<interactive>` — slates, their
+ * layout, instructions — written as PreTeXt in the code editor, and `attrs`
+ * are the `<interactive>`'s attributes (`platform`, `aspect`, `source`, `css`,
+ * …). The files those name are {@link ProjectFile}s. See `src/interactives/`.
  *
  * A Doenet activity (`sourceFormat: "doenetml"`) differs in what `source` and
  * `attrs` are: `source` is DoenetML, and `attrs` are the attributes of the
@@ -207,6 +226,8 @@ export type ExerciseSourceFormat = "pretext" | "doenetml";
  * nothing of its own beyond the ref and title.
  */
 export interface Exercise {
+  /** See {@link ExercisePoolKind}. */
+  kind?: ExercisePoolKind;
   /** Stable server-assigned identifier; see {@link Snippet.id}. */
   id?: string;
   /**
@@ -302,8 +323,42 @@ export interface EditorDivisionContentChange extends EditorContentState {
   xmlId: string;
 }
 
-/** The kinds of project record a division embeds by `ref`. */
-export type RecordKind = "snippet" | "exercise" | "asset";
+/**
+ * A file an interactive loads from the external directory: a script, a
+ * stylesheet, a data file, a GeoGebra applet. It is named by its `path` there
+ * (`dots/main.js`), which is what the interactive's `source`, `css` or a
+ * slate's `source` attribute says. By convention an interactive's own files
+ * are in a folder named for it (`<ref>/<name>`); see `src/interactives/files.ts`.
+ *
+ * A text file keeps its text in `source` and is edited in the code editor,
+ * like a snippet. Anything else is `binary`: uploaded to the host, which
+ * serves it at `url`, with nothing here to edit.
+ */
+export interface ProjectFile {
+  /** Stable identifier; see {@link Snippet.id}. */
+  id?: string;
+  /**
+   * The name the editor's own machinery knows the file by (its tab, its
+   * collaborative text). Nothing in the document uses it: a file is not
+   * placed. It never changes, where `path` may.
+   */
+  ref: string;
+  /** Where the file is in the external directory, e.g. `dots/main.js`. */
+  path: string;
+  /** The file's text; empty for a binary file. */
+  source: string;
+  /** An uploaded file, whose bytes are with the host. */
+  binary?: boolean;
+  /** Where the host serves the file. */
+  url?: string;
+  contentType?: string;
+}
+
+/**
+ * The kinds of project record the code editor opens besides a division: the
+ * three a division embeds by `ref`, and a file an interactive loads.
+ */
+export type RecordKind = "snippet" | "exercise" | "asset" | "file";
 
 /**
  * A project snippet's or asset's source, as typed into the code editor (or an

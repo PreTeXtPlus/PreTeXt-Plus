@@ -39,6 +39,7 @@ export function useTakenRefs(): ReadonlySet<string> {
   const assets = useEditorStore((s) => s.projectAssets);
   const snippets = useEditorStore((s) => s.projectSnippets);
   const exercises = useEditorStore((s) => s.projectExercises);
+  const files = useEditorStore((s) => s.projectFiles);
   return useMemo(
     () =>
       projectRefs({
@@ -46,7 +47,8 @@ export function useTakenRefs(): ReadonlySet<string> {
         projectAssets: assets,
         projectSnippets: snippets,
         projectExercises: exercises,
+        projectFiles: files,
       }),
-    [divisions, assets, snippets, exercises],
+    [divisions, assets, snippets, exercises, files],
   );
 }

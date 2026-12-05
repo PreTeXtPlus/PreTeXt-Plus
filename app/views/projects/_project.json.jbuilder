@@ -41,3 +41,6 @@ end
 json.exercises project.exercises do |exercise|
   json.partial! "exercises/exercise", exercise: exercise
 end
+json.files project.files.with_attached_files do |file|
+  json.partial! "files/file", file: file
+end

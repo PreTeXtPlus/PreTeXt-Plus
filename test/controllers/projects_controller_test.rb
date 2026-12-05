@@ -441,6 +441,56 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
   # A content's file and thumbnail, by ref. Public, because published builds'
   # <image source> and the editor's previews both resolve through them.
 
+  test "a file an interactive loads is served by its path, to anyone, as text that is not a page" do
+    @project.files.create!(path: "dots/main.js", source: "draw();\n")
+    @project.files.create!(path: "top.css", source: "body { margin: 0 }\n")
+    @project.files.create!(path: "dots/board.jc", source: "A = point(1, 1);")
+    sign_out :user
+
+    get project_file_project_path(@project, path: "dots/main.js")
+    assert_response :success
+    assert_equal "draw();\n", response.body
+    assert_equal "text/javascript", response.media_type
+    assert_equal "*", response.headers["Access-Control-Allow-Origin"]
+    assert_equal "nosniff", response.headers["X-Content-Type-Options"]
+
+    # One segment is the assets' route, which looks for a file first.
+    get "/projects/#{@project.id}/external/top.css"
+    assert_response :success
+    assert_equal "text/css", response.media_type
+
+    # Any path may precede `external/`, as for an asset.
+    get "/projects/#{@project.id}/some/page/external/dots/main.js"
+    assert_response :success
+
+    get project_file_project_path(@project, path: "dots/board.jc")
+    assert_equal "text/plain", response.media_type
+
+    get project_file_project_path(@project, path: "dots/missing.js")
+    assert_response :not_found
+  end
+
+  test "files are in the project's JSON and saved through files_attributes" do
+    patch project_url(@project), as: :json, params: { schema_version: ProjectDoc::SCHEMA_VERSION, project: {
+      exercises_attributes: [ { kind: "interactive", ref: "dots", source: '<slate xml:id="c" surface="canvas"/>',
+                                attrs: { platform: "javascript", source: "dots/main.js" } } ],
+      files_attributes: [ { ref: "file_abc", path: "dots/main.js", source: "draw();" } ]
+    } }
+    assert_response :success
+
+    json = response.parsed_body
+    file = json["files"].find { |f| f["path"] == "dots/main.js" }
+    assert_equal "draw();", file["source"]
+    assert file["text"]
+    assert_equal project_file_project_path(@project, path: "dots/main.js"), file["url"]
+    assert_equal "interactive", json["exercises"].find { |e| e["ref"] == "dots" }["kind"]
+
+    patch project_url(@project), as: :json, params: { schema_version: ProjectDoc::SCHEMA_VERSION, project: {
+      files_attributes: [ { id: file["id"], path: "dots/draw.js" } ]
+    } }
+    assert_equal "dots/draw.js", @project.files.find(file["id"]).path
+  end
+
   test "content_file redirects to the asset's current file URL when signed in as the owner" do
     asset = contents(:image_one)
 

@@ -1,9 +1,13 @@
 class ProjectsController < ApplicationController
-  allow_unauthenticated_access only: %i[ share preview source content_file content_thumbnail generated_file ]
+  allow_unauthenticated_access only: %i[ share preview source content_file project_file content_thumbnail generated_file ]
   require_unauthenticated_access only: %i[ tryit ]
   load_and_authorize_resource except: %i[ index owned shared new tryit preview pandoc feedback import_share create_from_template create_from_import legacy_content_file ]
-  skip_authorize_resource only: %i[ share content_file content_thumbnail generated_file ]
+  skip_authorize_resource only: %i[ share content_file project_file content_thumbnail generated_file ]
   after_action :allow_iframe, only: :share
+  # Rails refuses to answer a plain GET with JavaScript, so that a script tag on
+  # another site cannot read a signed-in user's data. A project file is public
+  # and is the same for everyone, and being loaded by a script tag is its job.
+  skip_after_action :verify_same_origin_request, only: %i[ content_file project_file ]
   rate_limit to: 25, within: 10.minutes, only: :preview,
              with: -> { render plain: "Preview limit reached. Please wait a few minutes and try again, or create an account to continue writing and save your work!", status: :too_many_requests },
              if: -> { !authenticated? }
@@ -208,9 +212,24 @@ class ProjectsController < ApplicationController
   # may precede `external/`. Looked up across every kind of content, not only
   # assets; one without a file redirects to the not-found image. `?download=1`
   # asks for the file as an attachment instead of inline.
+  #
+  # A file an interactive loads is named by its path instead, extension and all
+  # (`external/main.js`), and is looked for first; see #project_file.
   def content_file
+    file = @project.files.find_by(path: [ params[:ref], params[:format] ].compact.join("."))
+    return send_project_file(file) if file
+
     content = @project.contents.find_by!(ref: params[:ref])
     redirect_to_cdn_url params[:download].present? ? content.download_url : content.url
+  end
+
+  # GET /projects/:id/(*)/external/*path
+  #
+  # Public, like `content_file`: a file an interactive loads, by its path in the
+  # external directory (`external/dots/main.js`) -- which is where the
+  # interactive's page, in the editor's preview or a shared build, asks for it.
+  def project_file
+    send_project_file(@project.files.find_by!(path: params[:path]))
   end
 
   # GET /projects/:id/(*)/external/:ref/thumbnail
@@ -529,6 +548,19 @@ class ProjectsController < ApplicationController
 
   private
 
+    # A file's bytes, from this app rather than by redirect to storage: the page
+    # asking is an interactive's, in a sandboxed frame with no origin of its own,
+    # so a script's `fetch` of a data file needs the CORS header storage would
+    # not send. The type is never one a browser renders as a page (see
+    # Content::FileBehavior), and is not to be guessed at.
+    def send_project_file(file)
+      response.headers["Access-Control-Allow-Origin"] = "*"
+      response.headers["X-Content-Type-Options"] = "nosniff"
+      expires_in 0, must_revalidate: true
+      send_data file.file_body, type: file.served_content_type, filename: File.basename(file.path),
+        disposition: params[:download].present? ? "attachment" : "inline"
+    end
+
     # Copies and downloads read the project's rows, which for a collaborative
     # project follow the live document only as closely as the last projection.
     # Builds project first for the same reason (FullBuildJob); so do these, or a
@@ -566,7 +598,8 @@ class ProjectsController < ApplicationController
                                   { attrs: {} }, :_destroy ] ],
         assets_attributes: [ [ :id, :ref, :kind, :file, :source, :short_description, :description, :title, :source_format, :preview_input_digest, :_destroy ] ],
         snippets_attributes: [ [ :id, :source, :source_format, :ref, :title, :_destroy ] ],
-        exercises_attributes: [ [ :id, :source, :source_format, :ref, :title, { attrs: {} }, :_destroy ] ]
+        exercises_attributes: [ [ :id, :kind, :source, :source_format, :ref, :title, { attrs: {} }, :_destroy ] ],
+        files_attributes: [ [ :id, :ref, :path, :source, :file, :_destroy ] ]
       ]
       permitted << :document_type if action_name == "create"
       params.expect(project: permitted)
@@ -588,7 +621,8 @@ class ProjectsController < ApplicationController
         assets_attributes: [ [ :ref, :kind, :title, :short_description,
                                { file: [ :filename, :content_type, :data ] } ] ],
         snippets_attributes: [ [ :ref, :source, :source_format, :title ] ],
-        exercises_attributes: [ [ :ref, :source, :source_format, :title, { attrs: {} } ] ]
+        exercises_attributes: [ [ :ref, :kind, :source, :source_format, :title, { attrs: {} } ] ],
+        files_attributes: [ [ :ref, :path, :source ] ]
       ]).to_h.deep_symbolize_keys
 
       if attrs[:assets_attributes].present?

@@ -57,6 +57,8 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
   const takenRefs = useTakenRefs();
 
   const original = useMemo((): Original | null => {
+    // A file is not duplicated on its own: it belongs to its interactive.
+    if (of.kind === "file") return null;
     switch (of.kind) {
       case "division": {
         const d = divisions?.find((x) => x.xmlId === of.ref);

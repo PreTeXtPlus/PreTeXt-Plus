@@ -22,6 +22,7 @@ import { derivePretextContent } from "./contentConversion";
 import { resolveAssetRef, type GeneratedSourceIncluder } from "./assetTransforms";
 import { escapeAttribute, escapeText, unescapeAttribute } from "./xmlUtils";
 import { DEFAULT_DOENETML_VERSION, DOENET_STATIC_FALLBACK, docinfoHasDoenetml, doenetmlCdata } from "./doenet";
+import { INTERACTIVE_UNSTORED_ATTRS, isAuthoredInteractive } from "./interactives";
 import { DEFAULT_LATEX_IMAGE_PREAMBLE } from "./generators/tikz/document";
 import { findTagEnd, isNameStart, readName } from "./components/editorConfigs/xmlTags";
 
@@ -1542,6 +1543,36 @@ export function parseExerciseRefs(
   sourceFormat: SourceFormat,
 ): ExerciseRef[] {
   return parseRecordRefs(EXERCISE_TAG_PATTERN, content, sourceFormat);
+}
+
+/** One exercise placeholder: the record it names and the tag it places it under. */
+export interface ExercisePlacement {
+  ref: string;
+  tag: ExercisePlacementTag;
+}
+
+/**
+ * {@link parseExerciseRefs}, keeping each placeholder's tag: whether the
+ * record is placed as an exercise, a project-like, or a bare interactive.
+ */
+export function parseExercisePlacements(
+  content: string,
+  sourceFormat: SourceFormat,
+): ExercisePlacement[] {
+  const tags = `(${EXERCISE_PLACEMENT_TAGS.join("|")})`;
+  const source: Record<SourceFormat, string> = {
+    pretext: `<plus:${tags}\\b[^>]*\\bref="([^"]+)"`,
+    markdown: `::${tags}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
+    latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${tags}\\}\\{([^}]+)\\}`,
+  };
+  const re = new RegExp(source[sourceFormat], "g");
+  const scanned = blankInert(content, sourceFormat);
+  const placements: ExercisePlacement[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(scanned)) !== null) {
+    placements.push({ ref: m[2], tag: m[1] as ExercisePlacementTag });
+  }
+  return placements;
 }
 
 /** {@link renameSnippetRef}, for exercise placeholders under every placement tag. */
@@ -3401,6 +3432,8 @@ const OPAQUE_ELEMENTS: ReadonlySet<string> = new Set([
   "mermaid",
   // A Doenet activity's slate holds DoenetML as escaped text (see `wrapExerciseSource`).
   "slate",
+  // An interactive's inline script (see `wrapInteractive`).
+  "script",
 ]);
 
 /** Attributes that give an element an identity PreTeXt requires to be unique. */
@@ -3664,6 +3697,11 @@ export function wrapExerciseSource(
   slateContent?: string,
 ): string {
   if (exercise.sourceFormat === "doenetml") return wrapDoenetActivity(exercise, tag, slateContent);
+  if (isAuthoredInteractive(exercise)) {
+    return tag === "interactive"
+      ? wrapInteractive(exercise)
+      : `<!-- ${exercise.ref} is an interactive: place it with <plus:interactive ref="${exercise.ref}"/> -->`;
+  }
   if (tag !== "exercise") {
     return `<!-- ${exercise.ref} is not a Doenet activity: place it with <plus:exercise ref="${exercise.ref}"/> -->`;
   }
@@ -3721,6 +3759,49 @@ function wrapDoenetActivity(
     `<dynamic>\n<statement>\n${interactive}\n</statement>\n</dynamic>\n` +
     `<static>\n${DOENET_STATIC_FALLBACK}\n</static>\n</${tag}>`
   );
+}
+
+/**
+ * An interactive's complete `<interactive>` element: its body with the element
+ * built from its fields around it, as an exercise's is — the ref as both
+ * `xml:id` and `label`, and every other attribute from `attrs` (`platform`,
+ * `aspect`, `source`, `css`, …), which are the `<interactive>`'s own. It has no
+ * `<title>`: the record's title is a name for the editor's lists.
+ *
+ * The body is the author's PreTeXt as written, slate ids included: the script
+ * finds its slates by them, so nothing here names or renames one. `source` and
+ * `css` are paths in the external directory (and URLs), as PreTeXt reads them;
+ * the files are the project's (`src/interactives/files.ts`).
+ *
+ * `width` is usually the placement's to say, and a placement's attributes are
+ * copied over these ({@link applyPlaceholderAttrs}), so one may also override
+ * the record's `aspect`.
+ */
+function wrapInteractive(exercise: Exercise): string {
+  const open = interactiveStartTag(exercise);
+  const body = exercise.source.trim();
+  return body ? `${open}>\n${body}\n</interactive>` : `${open}/>`;
+}
+
+/** `<interactive xml:id="…" label="…" …` — the start tag, up to but not including its `>`. */
+function interactiveStartTag(exercise: Pick<Exercise, "ref" | "attrs">): string {
+  const attrs: Record<string, string> = {};
+  for (const [name, value] of Object.entries(exercise.attrs ?? {})) {
+    if (!INTERACTIVE_UNSTORED_ATTRS.includes(name) && value.trim()) attrs[name] = value;
+  }
+  return `<interactive${attributePairs(exercise.ref, attrs)}`;
+}
+
+/**
+ * The element {@link wrapInteractive} builds around an interactive's body, as
+ * the lines the code editor shows, locked, around the body while the
+ * interactive is open: the start tag before, the end tag after.
+ */
+export function interactiveWrapperLines(exercise: Pick<Exercise, "ref" | "attrs">): {
+  before: string[];
+  after: string[];
+} {
+  return { before: [`${interactiveStartTag(exercise)}>`], after: ["</interactive>"] };
 }
 
 /**
@@ -4309,7 +4390,10 @@ export function assembleExercisePreviewSource(
   docinfo: string,
   lang?: string,
 ): string {
-  const body = resolveExerciseRef(exerciseRef, pools, new Set());
+  // An interactive the author writes is only ever placed bare.
+  const record = pools.exercises.find((e) => e.ref === exerciseRef);
+  const tag: ExercisePlacementTag = isAuthoredInteractive(record) ? "interactive" : "exercise";
+  const body = resolveExerciseRef(exerciseRef, pools, new Set(), tag);
   return wrapInPretextDocument(
     `<article>\n<title>${EXERCISE_PREVIEW_TITLE}</title>\n${body}\n</article>`,
     docinfo,
