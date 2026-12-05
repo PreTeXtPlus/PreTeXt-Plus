@@ -27,6 +27,46 @@ module RetriesTransientInspectorErrors
 end
 Capybara::Node::Base.prepend(RetriesTransientInspectorErrors)
 
+# Between tests, Capybara's Chrome driver resets the browser with
+# CDP Storage.clearDataForOrigin(origin: "*"), and Chrome 158+ rejects "*"
+# ("invalid argument: * is not a valid URL"). The reset then fails partway,
+# leaving the previous test's session cookies behind, so every later system
+# test errors. Clear all cookies with Network.clearBrowserCookies instead, and
+# the storage of the origin the test was on (noted before reset navigates to
+# about:blank).
+#
+# Written against capybara 3.40.0's private ChromeDriver#execute_cdp. Drop it
+# once a Capybara release stops sending origin "*".
+module ClearsChromeStorageWithoutWildcardOrigin
+  def reset!
+    @origin_to_clear = current_origin
+    super
+  ensure
+    @origin_to_clear = nil
+  end
+
+  private
+    def execute_cdp(cmd, params = {})
+      return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+      super("Network.clearBrowserCookies")
+      super(cmd, params.merge(origin: @origin_to_clear)) if @origin_to_clear
+    end
+
+    def current_origin
+      return unless @browser
+
+      uri = URI.parse(@browser.current_url)
+      return unless uri.is_a?(URI::HTTP)
+
+      port = uri.port == uri.default_port ? "" : ":#{uri.port}"
+      "#{uri.scheme}://#{uri.host}#{port}"
+    rescue StandardError
+      nil
+    end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend(ClearsChromeStorageWithoutWildcardOrigin)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   if ENV["CAPYBARA_SERVER_PORT"]
     served_by host: "rails-app", port: ENV["CAPYBARA_SERVER_PORT"]

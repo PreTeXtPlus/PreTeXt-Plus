@@ -32,7 +32,7 @@ gem "solid_cable"
 # behind ProjectDocChannel. Pinned tightly because both are pre-1.0, and what
 # they carry -- the CRDT every collaborative session's text lives in -- is not
 # something to let a minor bump change under us.
-gem "yrby", "~> 0.9.1"
+gem "yrby", "~> 0.10.0"
 gem "yrby-rails", "~> 0.9.0"
 
 # Reduces boot times through caching; required in config/boot.rb
@@ -83,21 +83,21 @@ gem "tailwindcss-rails", "~> 4.7"
 
 gem "jsbundling-rails", "~> 1.3"
 
-gem "stripe", "~> 21.0"
+gem "stripe", "~> 21.1"
 
 gem "postmark-rails", "~> 0.22"
 
-gem "pay", "~> 12.5"
+gem "pay", "~> 13.4"
 
-gem "commonmarker", "~> 2.10"
+gem "commonmarker", "~> 3.0"
 
-gem "aws-sdk-s3", "~> 1.244"
+gem "aws-sdk-s3", "~> 1.246"
 
 gem "cancancan", "~> 3.7"
 
 gem "kaminari", "~> 1.3"
 
-gem "rubyzip", "~> 3.6"
+gem "rubyzip", "~> 3.7"
 
 gem "honeybadger", "~> 6.10"
 

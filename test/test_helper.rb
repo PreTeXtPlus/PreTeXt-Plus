@@ -3,6 +3,7 @@ require_relative "../config/environment"
 require "rails/test_help"
 require "minitest/mock"
 require_relative "test_helpers/session_test_helper"
+require_relative "test_helpers/stripe_client_test_helper"
 
 # Fake stand-ins for the encrypted full_build/preview_build credentials, so the test
 # suite never needs the production RAILS_MASTER_KEY (in CI or otherwise). Nothing here
@@ -34,6 +35,8 @@ module ActiveSupport
 
     # Setup all fixtures in test/fixtures/*.yml for all tests in alphabetical order.
     fixtures :all
+
+    include StripeClientTestHelper
 
     # Add more helper methods to be used by all tests here...
   end
