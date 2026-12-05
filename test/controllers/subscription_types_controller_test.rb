@@ -38,7 +38,7 @@ class SubscriptionTypesControllerTest < ActionDispatch::IntegrationTest
     )
 
     assert_difference -> { Pay::Stripe::Subscription.count }, 1 do
-      Stripe::Subscription.stub(:create, fake_subscription) do
+      stub_stripe_client("subscriptions.create" => fake_subscription) do
         post invoice_subscription_type_path(subscription_type), params: { quantity: 2 }
       end
     end
@@ -118,7 +118,7 @@ class SubscriptionTypesControllerTest < ActionDispatch::IntegrationTest
   test "unconfirmed users cannot start a checkout" do
     sign_in_unconfirmed
 
-    Stripe::Checkout::Session.stub(:create, ->(*) { flunk "should not reach Stripe" }) do
+    stub_stripe_client("checkout.sessions.create" => ->(*) { flunk "should not reach Stripe" }) do
       get checkout_subscription_type_path(subscription_types(:two))
     end
 
@@ -139,7 +139,7 @@ class SubscriptionTypesControllerTest < ActionDispatch::IntegrationTest
     sign_in_unconfirmed
 
     assert_no_difference -> { Pay::Stripe::Subscription.count } do
-      Stripe::Subscription.stub(:create, ->(*) { flunk "should not reach Stripe" }) do
+      stub_stripe_client("subscriptions.create" => ->(*) { flunk "should not reach Stripe" }) do
         post invoice_subscription_type_path(subscription_types(:three)), params: { quantity: 1 }
       end
     end
@@ -162,12 +162,12 @@ class SubscriptionTypesControllerTest < ActionDispatch::IntegrationTest
       Pay::Stripe::Customer.create!(owner: user, processor: "stripe", processor_id: "cus_#{user.id}", default: true)
     end
 
-    # Runs the block with Stripe::Checkout::Session.create stubbed, returning the
+    # Runs the block with Stripe's checkout session create stubbed, returning the
     # params the app sent to Stripe.
     def capture_checkout_params
       sent = nil
       session = Struct.new(:url).new("https://checkout.stripe.test/session")
-      Stripe::Checkout::Session.stub(:create, ->(params, *) { sent = params; session }) do
+      stub_stripe_client("checkout.sessions.create" => ->(params, *) { sent = params; session }) do
         yield
       end
       sent
