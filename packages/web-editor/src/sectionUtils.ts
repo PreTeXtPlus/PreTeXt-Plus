@@ -3961,8 +3961,14 @@ function effectiveDocinfoXml(docinfo: string, body: string): string {
  * `lang`, when provided (a BCP-47 code like `"en-US"`), is written as
  * `@xml:lang` on the root `<pretext>` element.
  */
-function wrapInPretextDocument(body: string, docinfo: string, lang?: string): string {
-  const docinfoBlock = `${effectiveDocinfoXml(docinfo, body)}\n`;
+function wrapInPretextDocument(
+  body: string,
+  docinfo: string,
+  lang?: string,
+  /** The body the docinfo is decided by, when `body` is not all of the document. */
+  docinfoBody: string = body,
+): string {
+  const docinfoBlock = `${effectiveDocinfoXml(docinfo, docinfoBody)}\n`;
   const langAttr = lang ? ` xml:lang="${lang}"` : "";
   return ensureRootLabel(`<pretext${langAttr}>\n${docinfoBlock}${body}\n</pretext>`);
 }
@@ -3992,6 +3998,49 @@ export function assembleFullProjectSource(
 ): string {
   const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises }, new Set());
   return wrapInPretextDocument(body, docinfo, lang);
+}
+
+/**
+ * The document a division's live preview is rendered *inside of*: the whole
+ * project, as {@link assembleFullProjectSource} assembles it, except that the
+ * division being previewed is an empty element — its type, `xml:id` and
+ * attributes, and nothing in it.
+ *
+ * The renderer swaps that element for the fragment it is handed (matched by
+ * `@xml:id`), so the open division's own text in this document is never read;
+ * what it costs to include is that the document then changes on every
+ * keystroke. The renderer reuses its parse of a file whose text is unchanged,
+ * and parsing is most of what a large project's preview costs (1.5s of a 1.9s
+ * render at 850KB, measured), so leaving the open division out is what keeps
+ * that parse to once per division opened rather than once per edit. Rendered
+ * output is the same either way.
+ *
+ * The emptied element is written as PreTeXt with no title whatever the
+ * division's format: a LaTeX or Markdown title is not XML, and converting an
+ * empty body would only evict the division's real conversion from the cache.
+ *
+ * The docinfo is still decided by the whole document — a DoenetML activity in
+ * the open division must pin its version here as it does in a build.
+ */
+export function assemblePreviewContextSource(
+  divisions: Division[],
+  rootXmlId: string,
+  openXmlId: string,
+  docinfo: string,
+  assets: Asset[] = [],
+  lang?: string,
+  snippets: Snippet[] = [],
+  exercises: Exercise[] = [],
+): string {
+  const pools = { divisions, snippets, assets, exercises };
+  const emptied = divisions.map((d) =>
+    d.xmlId === openXmlId
+      ? { ...d, source: "", title: "", sourceFormat: "pretext" as const }
+      : d,
+  );
+  const body = resolveDivisionXml(rootXmlId, { ...pools, divisions: emptied }, new Set());
+  const fullBody = resolveDivisionXml(rootXmlId, pools, new Set());
+  return wrapInPretextDocument(body, docinfo, lang, fullBody);
 }
 
 // ---------------------------------------------------------------------------
