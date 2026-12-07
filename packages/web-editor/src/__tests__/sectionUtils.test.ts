@@ -18,6 +18,7 @@ import {
   normalizeDivisionsOnLoad,
   assembleProjectSource,
   assembleFullProjectSource,
+  assemblePreviewContextSource,
   wrapDivisionForPreview,
   DEFAULT_LATEX_IMAGE_PREAMBLE,
   wrapDivisionSource,
@@ -650,6 +651,100 @@ describe('assembleFullProjectSource / wrapDivisionForPreview — xml:lang', () =
     const xml = wrapDivisionForPreview('article', ARTICLE, '', 'My Article', 'fr-CA')
     expect(xml).toMatch(/^<pretext xml:lang="fr-CA">/)
     expectWellFormed(xml)
+  })
+})
+
+// The renderer keeps its parse of a file whose text has not changed, and parsing
+// the whole project is most of what a large book's preview costs. These pin the
+// property that makes that reuse happen: nothing typed into the open division
+// reaches the context document.
+describe('assemblePreviewContextSource', () => {
+  const book = (source: string): Division => ({
+    id: '1',
+    xmlId: 'bk',
+    title: 'A Book',
+    type: 'book',
+    sourceFormat: 'pretext',
+    source,
+  })
+  const chapter = (xmlId: string, source: string, extra: Partial<Division> = {}): Division => ({
+    id: xmlId,
+    xmlId,
+    title: `Chapter ${xmlId}`,
+    type: 'chapter',
+    sourceFormat: 'pretext',
+    source,
+    ...extra,
+  })
+  const section: Division = {
+    id: 's1',
+    xmlId: 's1',
+    title: 'Nested',
+    type: 'section',
+    sourceFormat: 'pretext',
+    source: '<p>Nested text.</p>',
+  }
+  const pool = (openBody: string): Division[] => [
+    book('<plus:chapter ref="c1"/>\n<plus:chapter ref="c2"/>'),
+    chapter('c1', openBody, { attrs: { component: 'teacher' } }),
+    chapter('c2', '<p>Sibling text.</p>'),
+    section,
+  ]
+
+  it('keeps the open division as an empty element and everything around it whole', () => {
+    const xml = assemblePreviewContextSource(pool('<p>Open text.</p>'), 'bk', 'c1', '')
+    expectWellFormed(xml)
+    expect(xml).toContain('xml:id="c1"')
+    expect(xml).toContain('component="teacher"')
+    expect(xml).not.toContain('Open text.')
+    expect(xml).not.toContain('Chapter c1')
+    expect(xml).toContain('Sibling text.')
+    expect(xml).toContain('<title>Chapter c2</title>')
+  })
+
+  it('does not change with what is typed into the open division', () => {
+    const before = assemblePreviewContextSource(pool('<p>One.</p>'), 'bk', 'c1', '')
+    const after = assemblePreviewContextSource(
+      pool('<p>One, and more.</p>\n<plus:section ref="s1"/>'),
+      'bk',
+      'c1',
+      '',
+    )
+    expect(after).toBe(before)
+    // The divisions it places go with it: the fragment carries them.
+    expect(after).not.toContain('Nested text.')
+  })
+
+  it('is the full document apart from the open division', () => {
+    const divisions = pool('<p>Open text.</p>')
+    const full = assembleFullProjectSource(divisions, 'bk', '<docinfo/>', [], 'en-US')
+    const context = assemblePreviewContextSource(divisions, 'bk', 'c1', '<docinfo/>', [], 'en-US')
+    const [head, rest] = full.split(/<chapter xml:id="c1"[\s\S]*?<\/chapter>/)
+    expect(context.startsWith(head)).toBe(true)
+    expect(context.endsWith(rest)).toBe(true)
+  })
+
+  it('writes a LaTeX division as an empty PreTeXt element, title and all', () => {
+    const divisions = [
+      book('<plus:chapter ref="c1"/>'),
+      chapter('c1', 'Costs $5 & up, if $a < b$.\n', {
+        sourceFormat: 'latex',
+        title: 'Prices & $a<b$',
+      }),
+    ]
+    const xml = assemblePreviewContextSource(divisions, 'bk', 'c1', '')
+    expectWellFormed(xml)
+    expect(xml).toContain('xml:id="c1"')
+    expect(xml).not.toContain('Prices')
+    expect(xml).not.toContain('Costs')
+  })
+
+  it('still pins the DoenetML version an activity in the open division needs', () => {
+    const activity =
+      '<interactive xml:id="act" platform="doenetml"><slate surface="doenetml"/></interactive>'
+    const xml = assemblePreviewContextSource(pool(activity), 'bk', 'c1', '<docinfo/>')
+    expect(xml).not.toContain('platform="doenetml"')
+    expect(xml).toMatch(/<doenetml version="[^"]+"\/>/)
   })
 })
 

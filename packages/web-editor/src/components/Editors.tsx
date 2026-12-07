@@ -90,6 +90,7 @@ import {
   snippetPreviewTitle,
   assembleProjectSource,
   assembleFullProjectSource,
+  assemblePreviewContextSource,
   divisionToPretext,
   divisionWrapperLines,
   splitDivisionSource,
@@ -2402,9 +2403,13 @@ const EditorsInner = (props: EditorsInnerProps) => {
       return undefined;
     }
     try {
-      return assembleFullProjectSource(
+      // Everything but the open division's own text, which the renderer takes
+      // from the fragment: the string then stays the same from one keystroke
+      // to the next, and the renderer does not parse the whole project again.
+      return assemblePreviewContextSource(
         divisions,
         rootDivision.xmlId,
+        activeDivision.xmlId,
         effectiveDocinfo,
         projectAssets ?? [],
         language,
