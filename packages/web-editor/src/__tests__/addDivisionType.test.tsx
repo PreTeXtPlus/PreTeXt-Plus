@@ -146,3 +146,106 @@ describe("adding a division", () => {
     expect(added[0].type).toBe("section");
   });
 });
+
+// Front and back matter are created from the root's [+] like any division,
+// but are not like one once chosen: untitled, PreTeXt, one per document, and
+// placed by rule rather than at the end.
+describe("adding front and back matter", () => {
+  /** Pick `type` in the open form's Type dropdown. */
+  function chooseType(type: string) {
+    fireEvent.change(openTypeSelect(), { target: { value: type } });
+  }
+
+  const formFields = () =>
+    [...screen.getByTestId("new-item-pane").querySelectorAll("label")].map(
+      (l) => l.textContent,
+    );
+
+  it("creates a book's frontmatter first, untitled, holding what it must", () => {
+    const { added, changes } = renderEditors(bookDivisions);
+    addDivisionUnder("Book");
+
+    const options = [...openTypeSelect().options].map((o) => o.value);
+    expect(options).toEqual(["chapter", "part", "frontmatter", "backmatter"]);
+
+    chooseType("frontmatter");
+    // Nothing to title, and no format to choose: it is PreTeXt.
+    expect(formFields()).toEqual(["Type", "ID"]);
+    expect(
+      (screen.getByTestId("new-item-pane").querySelector("input") as HTMLInputElement).value,
+    ).toBe("frontmatter");
+    // The draft row moves to where the division will go: straight under the
+    // root, ahead of the chapter.
+    const rows = [...document.querySelectorAll("[data-testid^='toc-']")]
+      .map((el) => el.getAttribute("data-testid"))
+      .filter((id) => id === "toc-new-division" || id?.startsWith("toc-item-"));
+    expect(rows).toEqual(["toc-item-bk", "toc-new-division", "toc-item-ch"]);
+
+    saveDraft();
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      xmlId: "frontmatter",
+      type: "frontmatter",
+      title: "",
+      sourceFormat: "pretext",
+    });
+    expect(added[0].source).toContain("<bibinfo>");
+    expect(added[0].source).toContain("<titlepage-items/>");
+    // An abstract is an article's.
+    expect(added[0].source).not.toContain("<abstract>");
+
+    const parentChange = changes.find((c) => "xmlId" in c && c.xmlId === "bk");
+    expect(parentChange?.source).toMatch(
+      /^\s*<plus:frontmatter ref="frontmatter"\/>\s*<plus:chapter ref="ch"\/>/,
+    );
+  });
+
+  it("creates a backmatter last, and offers neither a second time", () => {
+    const { added, changes } = renderEditors(bookDivisions);
+    addDivisionUnder("Book");
+    chooseType("backmatter");
+    saveDraft();
+
+    expect(added[0]).toMatchObject({ xmlId: "backmatter", type: "backmatter", title: "", source: "" });
+    const parentChange = changes.find((c) => "xmlId" in c && c.xmlId === "bk");
+    expect(parentChange?.source).toMatch(
+      /<plus:chapter ref="ch"\/>\s*<plus:backmatter ref="backmatter"\/>\s*$/,
+    );
+
+    // The book now has one: the next new child is offered only the other.
+    addDivisionUnder("Book");
+    expect([...openTypeSelect().options].map((o) => o.value)).toEqual([
+      "chapter",
+      "part",
+      "frontmatter",
+    ]);
+  });
+
+  it("restores a title when the author changes their mind", () => {
+    renderEditors(bookDivisions);
+    addDivisionUnder("Book");
+    chooseType("frontmatter");
+    chooseType("part");
+    expect(formFields()).toEqual(["Title", "Source format", "Type", "ID"]);
+    const title = screen.getByTestId("new-item-pane").querySelector("input") as HTMLInputElement;
+    expect(title.value).toBe("New Part");
+  });
+
+  it("gives an article's frontmatter an abstract", () => {
+    const { added } = renderEditors([
+      {
+        id: "1",
+        xmlId: "doc",
+        title: "Document",
+        type: "article",
+        sourceFormat: "pretext",
+        source: '<plus:section ref="s"/>',
+      },
+      { id: "2", xmlId: "s", title: "One", type: "section", sourceFormat: "pretext", source: "" },
+    ]);
+    addDivisionUnder("Document");
+    chooseType("frontmatter");
+    saveDraft();
+    expect(added[0].source).toContain("<abstract>");
+  });
+});

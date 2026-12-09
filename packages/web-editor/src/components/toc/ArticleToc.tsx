@@ -160,19 +160,23 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
   // At the end of its parent's visible subtree, which is where saving it will
   // put the `<plus:* ref/>` placeholder — so the author sees the position they
   // are about to fill rather than having the row appear somewhere else on save.
+  // A frontmatter is the exception, as it is in `insertDivisionRef`: it goes
+  // first, so its row sits straight under its parent's.
   // `after` indexes into `visibleNodes`; -1 means "directly after the root row"
   // and null means the parent isn't on screen (collapsed ancestor, or unplaced).
   const draftPlacement = (() => {
     if (!pendingNewDivision) return null;
     const parentXmlId = pendingNewDivision.parentXmlId;
     if (!parentXmlId) return { after: null, depth: 0 };
+    const first = editDraft?.type === "frontmatter";
     if (rootDivision && parentXmlId === rootDivision.xmlId) {
-      return { after: visibleNodes.length - 1, depth: 1 };
+      return { after: first ? -1 : visibleNodes.length - 1, depth: 1 };
     }
     const start = visibleNodes.findIndex(
       (n) => n.division.xmlId === parentXmlId,
     );
     if (start === -1) return null;
+    if (first) return { after: start, depth: visibleNodes[start].depth + 2 };
     let end = start;
     while (
       end + 1 < visibleNodes.length &&
@@ -227,10 +231,11 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
               // A commented-out division can still grow: its child's placeholder
               // goes in its own source, ready for when it is uncommented.
               !readOnly &&
-              canAddChildDivision(node.division, {
-                kind: "placed",
-                parentXmlId: node.parentXmlId,
-              })
+              canAddChildDivision(
+                node.division,
+                { kind: "placed", parentXmlId: node.parentXmlId },
+                rootDivision?.type,
+              )
                 ? () => addChild(node.division.xmlId)
                 : undefined
             }

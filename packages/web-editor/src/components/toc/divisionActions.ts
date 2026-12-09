@@ -1,4 +1,4 @@
-import type { Division } from "../../types/sections";
+import type { Division, DivisionType } from "../../types/sections";
 import {
   buildDivisionTree,
   canEmbedDivisionRefs,
@@ -73,15 +73,19 @@ export interface DivisionAction {
  * format. A division whose *type* holds no divisions (an <exercises>, a
  * <glossary>) would have no valid type to offer the new child; the root always
  * can. An unplaced division is offered none: it is not in the document to
- * grow.
+ * grow. `rootType` is the project's root type, which decides whether a
+ * <frontmatter> holds divisions (a book's does, an article's does not).
  */
 export function canAddChildDivision(
   division: Division,
   placement: DivisionPlacement,
+  rootType?: DivisionType | null,
 ): boolean {
   if (!canEmbedDivisionRefs(division.sourceFormat)) return false;
   if (placement.kind === "root") return true;
-  return placement.kind === "placed" && canContainDivisions(division.type);
+  return (
+    placement.kind === "placed" && canContainDivisions(division.type, { rootType })
+  );
 }
 
 /** What the structural actions do — see `useDivisionActions`. */

@@ -60,6 +60,7 @@ export {
   parseDivisionRefEntries,
   divisionRefTag,
   insertDivisionRef,
+  isMatterDivisionType,
   removeDivisionRef,
   moveDivisionRef,
   renameDivisionRef,
