@@ -297,6 +297,21 @@ class PublicationFileBuilderTest < ActiveSupport::TestCase
     assert_match(%r{<brandlogo source="mine.png"/>}, chosen)
   end
 
+  # ---- what a built site tells search engines ----
+
+  # PreTeXt has only public and unlisted; a private project must not be indexed either.
+  test "the project's visibility lands on html, with private written as unlisted" do
+    { "public" => "public", "unlisted" => "unlisted", "private" => "unlisted" }.each do |project, written|
+      assert_match(/<html [^>]*visibility="#{written}"/,
+                   PublicationFileBuilder.new({}, visibility: project).to_xml)
+    end
+  end
+
+  # An account's defaults belong to no project, so there is nothing to say.
+  test "no visibility is written without a project" do
+    assert_no_match(/visibility/, xml({}))
+  end
+
   # ---- where the theme's CSS comes from ----
 
   # The CDN has each built-in theme as shipped, so choosing one is not a customization:
