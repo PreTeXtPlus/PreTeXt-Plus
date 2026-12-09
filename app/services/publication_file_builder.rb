@@ -55,6 +55,14 @@ class PublicationFileBuilder
   LOCAL_CSS_UNLESS = %w[ theme style shell ].freeze
   CUSTOM_THEME = "custom".freeze
 
+  # html/@visibility, from the project's own visibility: what a built site tells search
+  # engines. PreTeXt has "public" (index these pages) and "unlisted" (do not); a private
+  # project is unlisted too, since nobody but its owner should find it by searching. The
+  # same line ApplicationController#noindex_unless_public draws for the pages we serve.
+  # Publication::Document refuses the attribute in a level's XML, so only the project
+  # decides it.
+  VISIBILITY = { "public" => "public", "unlisted" => "unlisted", "private" => "unlisted" }.freeze
+
   # `documents` is one Publication::Document per level, from the account down
   # (Publication::Settings#documents); a level that sets nothing may be nil. Callers
   # holding a hash of settings instead -- our keys, as the modal reads them, which is most
@@ -68,13 +76,18 @@ class PublicationFileBuilder
   #   point at an image that is not there. A logo an author chose is an asset of the
   #   project and is unaffected.
   # - a locally built theme (LOCAL_CSS_UNLESS): the preview has no theme.css to link to.
-  def initialize(documents, build: true)
+  #
+  # `visibility` is the project's (Project#visibility), written as html/@visibility; nil --
+  # the account's own defaults, which belong to no project -- writes nothing.
+  def initialize(documents, build: true, visibility: nil)
     @documents = documents.is_a?(Hash) ? [ self.class.document_for(documents) ] : documents.compact
     @build = build
+    @visibility = VISIBILITY.fetch(visibility.to_s) if visibility
   end
 
   def self.for(owner, **options)
-    new(Publication::Settings.new(owner).documents, **options)
+    settings = Publication::Settings.new(owner)
+    new(settings.documents, visibility: settings.project&.visibility, **options)
   end
 
   def self.document_for(settings)
@@ -114,6 +127,7 @@ class PublicationFileBuilder
 
       merge_nodes!(merged, base_nodes.slice(*MANAGED))
       merged[%w[ html resources ]][:attributes]["css-host"] = "local" if @build && customized_theme?(merged)
+      (merged[%w[ html ]] ||= { attributes: {}, text: nil })[:attributes]["visibility"] = @visibility if @visibility
       merged
     end
 
