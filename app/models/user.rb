@@ -139,6 +139,14 @@ class User < ApplicationRecord
     student_benefits? ? STUDENT_ASSET_QUOTA : FREE_ASSET_QUOTA
   end
 
+  # How many more assets this account has room for: what an import may create
+  # before it has to start leaving pictures out. Never negative -- an account
+  # over its limit (a lapsed subscription) simply has no room.
+  def remaining_asset_quota
+    return Float::INFINITY if asset_quota.infinite?
+    [ asset_quota - assets.count, 0 ].max
+  end
+
   # How many builds this user may have actually running at once, across every project
   # they own or collaborate on -- see Build.slot_available?. A container on the build
   # server is a real, per-minute cost, so this is a cost bound like target_quota rather

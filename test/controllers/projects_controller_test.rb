@@ -1373,6 +1373,100 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal edit_project_path(project), response.parsed_body["project_url"]
   end
 
+  test "create_from_import takes a file asset's description and a drawn picture's source" do
+    bytes = file_fixture("test_image.png").binread
+
+    post create_from_import_projects_url,
+      params: {
+        project: {
+          title: "Imported Pictures",
+          document_type: "article",
+          divisions_attributes: [
+            { ref: "document", source_format: "pretext", is_root: true, division_type: "article",
+              source: '<plus:image ref="axes"/><plus:image ref="plot"/>' }
+          ],
+          assets_attributes: [
+            { ref: "axes", kind: "authored", title: "axes", source_format: "tikz",
+              source: "\\begin{tikzpicture}\n  \\draw (0,0) -- (1,0);\n\\end{tikzpicture}",
+              short_description: "Two axes." },
+            { ref: "plot", kind: "file", title: "plot.png", short_description: "A rising curve.",
+              source: "<description><p>The curve rises.</p></description>",
+              file: { filename: "plot.png", content_type: "image/png", data: Base64.strict_encode64(bytes) } }
+          ]
+        }
+      },
+      as: :json
+
+    assert_response :created
+    project = Project.find_by!(title: "Imported Pictures", user: @user)
+
+    drawn = project.assets.find_by!(ref: "axes")
+    assert drawn.generated_asset?
+    assert_equal "tikz", drawn.source_format
+    assert_equal "\\begin{tikzpicture}\n  \\draw (0,0) -- (1,0);\n\\end{tikzpicture}", drawn.source
+    assert_equal "Two axes.", drawn.short_description
+    assert_not drawn.file_attached?
+
+    file = project.assets.find_by!(ref: "plot")
+    assert file.file_asset?
+    assert file.file_attached?
+    assert_equal "A rising curve.", file.short_description
+    assert_equal "<description><p>The curve rises.</p></description>", file.source
+    assert_equal 0, response.parsed_body["skipped_assets"]
+  end
+
+  test "create_from_import leaves out the assets past the account's limit and says so" do
+    bytes = Base64.strict_encode64(file_fixture("test_image.png").binread)
+    @user.update!(admin: false)
+    room = 2
+    filler = @user.projects.create!(title: "Filler")
+    (@user.asset_quota - @user.assets.count - room).times do |i|
+      filler.assets.create!(kind: "authored_asset", ref: "filler-#{i}", title: "filler", source: "<p/>")
+    end
+    assert_equal room, @user.remaining_asset_quota
+
+    # Four assets for two places: the wizard's count of the room was stale.
+    assert_difference -> { @user.assets.count }, room do
+      post create_from_import_projects_url,
+        params: {
+          project: {
+            title: "Crowded",
+            document_type: "article",
+            divisions_attributes: [
+              { ref: "document", source_format: "pretext", is_root: true, division_type: "article",
+                source: '<plus:image ref="drawn"/><plus:image ref="a"/><plus:image ref="b"/><plus:image ref="c"/>' }
+            ],
+            assets_attributes: [
+              { ref: "drawn", kind: "authored", title: "drawn", source_format: "tikz", source: "\\draw (0,0);" },
+              *%w[ a b c ].map do |ref|
+                { ref: ref, kind: "file", title: "#{ref}.png",
+                  file: { filename: "#{ref}.png", content_type: "image/png", data: bytes } }
+              end
+            ]
+          }
+        },
+        as: :json
+    end
+
+    assert_response :created
+    project = Project.find_by!(title: "Crowded", user: @user)
+    # From the front: the drawn picture exists nowhere but its asset.
+    assert_equal %w[ a drawn ], project.assets.pluck(:ref).sort
+    assert_includes project.root_division.source, '<plus:image ref="c"/>'
+    assert_equal 2, response.parsed_body["skipped_assets"]
+  end
+
+  test "the import wizard is told how many assets the account has room for" do
+    @user.update!(admin: false)
+    get new_project_url
+    assert_select "[data-controller=import][data-import-asset-limit-value=?]", @user.remaining_asset_quota.to_s
+
+    @user.update!(admin: true)
+    get new_project_url
+    assert_select "[data-controller=import]"
+    assert_select "[data-import-asset-limit-value]", count: 0
+  end
+
   test "create_from_import handles a multi-division book payload" do
     # Shape produced by @pretextbook/import for a LaTeX book: a root division
     # holding <plus:chapter ref="..."/> placeholders plus one row per chapter.

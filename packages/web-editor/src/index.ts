@@ -106,6 +106,16 @@ export {
   isExercisePlacementTag,
 } from "./sectionUtils";
 export type { ExercisePlacementTag } from "./sectionUtils";
+// An import's pictures, as the project's assets.
+export { placeImportedAssets } from "./importAssets";
+export type {
+  ImportDivisionSource,
+  ImportFileAsset,
+  ImportedGeneratedAsset,
+  PlacedFileAsset,
+  PlacedImportAssets,
+  PlaceImportedAssetsOptions,
+} from "./importAssets";
 // Doenet activities: an exercise written in DoenetML (see docs/doenet-plan.md).
 export {
   DEFAULT_DOENETML_VERSION,

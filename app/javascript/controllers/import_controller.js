@@ -10,7 +10,7 @@ import { Controller } from "@hotwired/stimulus"
  */
 export default class extends Controller {
   static targets = ["root"]
-  static values = { createUrl: String, pandocUrl: String }
+  static values = { createUrl: String, pandocUrl: String, assetLimit: Number }
 
   /** @returns {void} */
   initialize() {
@@ -24,6 +24,8 @@ export default class extends Controller {
     this.component.render(this.rootTarget, {
       createUrl: this.createUrlValue,
       pandocUrl: this.pandocUrlValue,
+      // Absent for an account with no limit on its assets.
+      assetLimit: this.hasAssetLimitValue ? this.assetLimitValue : undefined,
       csrfToken: document.querySelector('meta[name="csrf-token"]')?.content,
     })
   }
