@@ -1077,7 +1077,7 @@ const COMMENT_SOURCES: Record<SourceFormat, string> = {
  * too — a renamed division's ref (see {@link renameDivisionRef}), since the
  * author means to uncomment it later and it should still resolve then.
  */
-function blankInert(
+export function blankInert(
   content: string,
   sourceFormat: SourceFormat,
   { comments = true }: { comments?: boolean } = {},

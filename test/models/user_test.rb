@@ -36,6 +36,17 @@ class UserTest < ActiveSupport::TestCase
     assert_equal Float::INFINITY, user.asset_quota
   end
 
+  test "remaining_asset_quota is the room left under the limit, and never negative" do
+    user = users(:one)
+    user.admin = false
+    assert_equal 100 - user.assets.count, user.remaining_asset_quota
+
+    user.define_singleton_method(:asset_quota) { 0 }
+    assert_equal 0, user.remaining_asset_quota
+
+    assert_equal Float::INFINITY, users(:subscribed).remaining_asset_quota
+  end
+
   test "student benefits grant other subscriber limits without being a paid subscription" do
     user = users(:one)
     user.grant_student_benefits!

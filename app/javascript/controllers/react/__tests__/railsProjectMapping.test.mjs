@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  importProjectFromFiles,
+  projectForImportMode,
+  serializeProjectToPlusPayload,
+} from "@pretextbook/import";
+import {
+  placeImportedImages,
   railsToEditorState,
   effectiveDocinfo,
   assembleProjectJson,
@@ -305,4 +311,119 @@ describe("railsSnippetToEditor", () => {
     });
   });
 
+});
+
+// Driven through the real importer, as the new-project wizard does, because
+// what this has to fit is what that package actually emits: where it leaves a
+// picture's `@source`, and what it calls the files an upload carried.
+describe("placeImportedImages", () => {
+  const PROJECT = `<?xml version="1.0" encoding="utf-8"?>
+<project ptx-version="2"><targets><target name="web" format="html"/></targets></project>`;
+  const MAIN = `<?xml version="1.0" encoding="utf-8"?>
+<pretext xmlns:xi="http://www.w3.org/2001/XInclude">
+  <docinfo><macros>\\newcommand{\\R}{\\mathbb R}</macros></docinfo>
+  <book xml:id="my-book">
+    <title>My Book</title>
+    <xi:include href="ch-one.ptx"/>
+  </book>
+</pretext>`;
+  const CHAPTER = `<?xml version="1.0" encoding="utf-8"?>
+<chapter xml:id="ch-one">
+  <title>One</title>
+  <section xml:id="sec-a">
+    <title>A</title>
+    <figure xml:id="fig-plot">
+      <caption>A plot</caption>
+      <image source="images/plot.png" width="60%">
+        <shortdescription>A rising curve.</shortdescription>
+        <description><p>The curve rises.</p></description>
+      </image>
+    </figure>
+    <image width="40%">
+      <latex-image label="axes">
+        \\begin{tikzpicture}
+          \\draw[-&gt;] (0,0) -- (1,0);
+        \\end{tikzpicture}
+      </latex-image>
+    </image>
+    <image source="images/diagram"/>
+    <image source="images/never-uploaded.png"/>
+  </section>
+</chapter>`;
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+
+  /** The wizard's payload for a PreTeXt project, before its pictures are placed. */
+  const imported = () => {
+    const result = importProjectFromFiles(
+      { "project.ptx": PROJECT, "source/main.ptx": MAIN, "source/ch-one.ptx": CHAPTER },
+      {
+        assets: {
+          "assets/images/plot.png": bytes,
+          "assets/images/diagram.svg": bytes,
+          "assets/images/unused.jpg": bytes,
+        },
+        splitLevel: 2,
+      },
+    );
+    expect(result.pretextError).toBeUndefined();
+    return splitImportedDivisions(serializeProjectToPlusPayload(projectForImportMode(result, "converted")));
+  };
+  const sectionOf = (payload) => payload.divisions_attributes.find((d) => d.ref === "sec-a").source;
+
+  it("places a project's pictures and lists the assets they are", () => {
+    const { payload, skippedAssets } = placeImportedImages(imported());
+
+    const section = sectionOf(payload);
+    expect(section).toContain('<plus:image ref="plot" width="60%"/>');
+    expect(section).toContain('<plus:image ref="axes" width="40%"/>');
+    expect(section).toContain('<plus:image ref="diagram"/>');
+    // A file the upload did not carry is left exactly as the author wrote it.
+    expect(section).toContain('<image source="images/never-uploaded.png"/>');
+    expect(section).not.toContain("<latex-image");
+    expect(section).not.toContain("<shortdescription");
+
+    expect(skippedAssets).toBe(0);
+    expect(payload.assets_attributes.map((a) => [a.ref, a.kind])).toEqual([
+      ["axes", "authored"],
+      ["plot", "file"],
+      ["diagram", "file"],
+      ["unused", "file"],
+    ]);
+    const [axes, plot, diagram] = payload.assets_attributes;
+    expect(axes).toEqual({
+      ref: "axes",
+      kind: "authored",
+      title: "axes",
+      source_format: "tikz",
+      source: "\\begin{tikzpicture}\n  \\draw[->] (0,0) -- (1,0);\n\\end{tikzpicture}",
+    });
+    expect(plot.short_description).toBe("A rising curve.");
+    expect(plot.source).toMatch(/^<description>\s*<p>\s*The curve rises\.\s*<\/p>\s*<\/description>$/);
+    expect(plot.file.filename).toBe("plot.png");
+    // Its name is not a description of it.
+    expect(diagram).not.toHaveProperty("short_description");
+    expect(diagram).not.toHaveProperty("source");
+  });
+
+  it("leaves out the files past the limit, still placed, and keeps a drawing inline", () => {
+    const { payload, skippedAssets } = placeImportedImages(imported(), { assetLimit: 1 });
+
+    const section = sectionOf(payload);
+    expect(section).toContain('<plus:image ref="plot" width="60%"/>');
+    expect(section).toContain('<plus:image ref="diagram"/>');
+    expect(section).toContain('<latex-image label="axes">');
+    expect(payload.assets_attributes.map((a) => a.ref)).toEqual(["plot"]);
+    expect(skippedAssets).toBe(2);
+  });
+
+  it("passes a payload with no pictures through", () => {
+    const payload = {
+      title: "Plain",
+      divisions_attributes: [{ ref: "root", is_root: true, source_format: "pretext", source: "<p>Hi.</p>" }],
+    };
+    expect(placeImportedImages(payload)).toEqual({
+      payload: { ...payload, assets_attributes: [] },
+      skippedAssets: 0,
+    });
+  });
 });

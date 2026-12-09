@@ -140,13 +140,22 @@ class ProjectsController < ApplicationController
   # Create a project from an @pretextbook/import result (posted as multipart so
   # asset bytes come through as real uploads). Returns the editor URL as JSON;
   # the import wizard redirects the browser there.
+  #
+  # The wizard is told how many assets the account has room for (see
+  # projects/new) and leaves out the files past that itself, still placing them
+  # in the source, so an author can upload them later. The limit is enforced
+  # again here, since that page may be stale: whatever does not fit is dropped
+  # rather than failing the whole import on Content's quota validation, and
+  # `skipped_assets` tells the wizard how many that was, so it can say.
   def create_from_import
-    @project = Project.new(import_params)
+    attrs = import_params
+    skipped = trim_import_assets!(attrs)
+    @project = Project.new(attrs)
     @project.user = current_user
     @project.title = "Imported Project" if @project.title.blank?
     @project.set_default_docinfo if @project.docinfo.blank?
     if @project.save
-      render json: { project_url: edit_project_path(@project) }, status: :created
+      render json: { project_url: edit_project_path(@project), skipped_assets: skipped }, status: :created
     else
       render json: { errors: @project.errors.full_messages }, status: :unprocessable_entity
     end
@@ -585,7 +594,10 @@ class ProjectsController < ApplicationController
         :title, :docinfo, :document_type,
         divisions_attributes: [ [ :ref, :source, :source_format, :is_root, :title, :division_type,
                                   { attrs: {} } ] ],
-        assets_attributes: [ [ :ref, :kind, :title, :short_description,
+        # `source` is a file asset's `<description>`, or all there is of an
+        # authored one; `source_format` says which generator a drawn picture
+        # (a `<latex-image>`, a `<prefigure>`) is written for.
+        assets_attributes: [ [ :ref, :kind, :title, :short_description, :source, :source_format,
                                { file: [ :filename, :content_type, :data ] } ] ],
         snippets_attributes: [ [ :ref, :source, :source_format, :title ] ],
         exercises_attributes: [ [ :ref, :source, :source_format, :title, { attrs: {} } ] ]
@@ -595,6 +607,18 @@ class ProjectsController < ApplicationController
         attrs[:assets_attributes] = attrs[:assets_attributes].map { |asset| decode_import_asset(asset) }
       end
       attrs
+    end
+
+    # Drop the assets an import has no room for, and say how many. From the end:
+    # the wizard lists the pictures it lifted out of the source first, and those
+    # exist nowhere else, while a file can be uploaded again.
+    def trim_import_assets!(attrs)
+      assets = attrs[:assets_attributes]
+      room = current_user.remaining_asset_quota
+      return 0 if assets.blank? || assets.size <= room
+
+      attrs[:assets_attributes] = assets.first(room.to_i)
+      assets.size - room.to_i
     end
 
     # Swap an imported asset's base64 `file` object for something ActiveStorage

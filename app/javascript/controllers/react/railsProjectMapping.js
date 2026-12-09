@@ -8,6 +8,7 @@ import {
   assembleFullProjectSource,
   assembleProjectFiles,
   DEFAULT_LANGUAGE,
+  placeImportedAssets,
   splitDivisionSource,
   withExternalDirectory,
 } from "@pretextbook/web-editor";
@@ -165,6 +166,73 @@ export function splitImportedDivisions(payload) {
         attrs: split.attrs,
       };
     }),
+  };
+}
+
+// An import payload's pictures as the project's assets. The importer leaves a
+// picture in the source the way the upload wrote it -- an `<image source>`, an
+// `\includegraphics`, a drawn `<latex-image>` -- next to a list of the files it
+// found; placeImportedAssets rewrites each into the placeholder that places an
+// asset, and says which assets that takes. Here those become the payload's:
+// the importer's file assets, now carrying what the document said about them,
+// and a generated asset for each drawn picture.
+//
+// `assetLimit` is how many assets the account has room for. A file past it is
+// left out of the payload but stays placed in the source, and is counted in
+// `skippedAssets` so the author can be told.
+//
+// The importer describes every file by its name, for want of anything better.
+// That was harmless while nothing placed the asset; placed, it would put
+// "plot.png" into the document as the picture's alt text, where the source had
+// none. So a description that is only the file's name is dropped, and the
+// asset is left for its author to describe.
+//
+// Generated assets go first: Rails trims a payload that is still too long from
+// the end (ProjectsController#trim_import_assets!), and a drawn picture's
+// source is now nowhere but its asset.
+/**
+ * @param {{divisions_attributes?: Object[], assets_attributes?: Object[]}} payload
+ * @param {{assetLimit?: number|null}} [options]
+ * @returns {{payload: Object, skippedAssets: number}}
+ */
+export function placeImportedImages(payload, { assetLimit } = {}) {
+  const divisions = payload.divisions_attributes ?? [];
+  const assets = payload.assets_attributes ?? [];
+  const placed = placeImportedAssets(
+    divisions.map((d) => ({
+      ref: d.ref,
+      source: d.source ?? "",
+      sourceFormat: d.source_format ?? "pretext",
+    })),
+    assets.map((a) => ({ ref: a.ref, fileName: a.file?.filename ?? a.title ?? a.ref })),
+    { assetLimit },
+  );
+  const byRef = new Map(assets.map((a) => [a.ref, a]));
+  return {
+    payload: {
+      ...payload,
+      divisions_attributes: divisions.map((d, i) => ({ ...d, source: placed.sources[i] })),
+      assets_attributes: [
+        ...placed.generatedAssets.map((g) => ({
+          ref: g.ref,
+          kind: "authored",
+          title: g.ref,
+          source_format: g.sourceFormat,
+          source: g.source,
+          ...(g.shortDescription ? { short_description: g.shortDescription } : {}),
+        })),
+        ...placed.fileAssets.map((f) => {
+          const { short_description: named, ...asset } = byRef.get(f.ref);
+          const described = f.shortDescription || (named === asset.file?.filename ? "" : named);
+          return {
+            ...asset,
+            ...(described ? { short_description: described } : {}),
+            ...(f.source ? { source: f.source } : {}),
+          };
+        }),
+      ],
+    },
+    skippedAssets: placed.skippedFileRefs.length,
   };
 }
 
