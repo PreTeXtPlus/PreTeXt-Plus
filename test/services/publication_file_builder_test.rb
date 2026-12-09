@@ -289,11 +289,48 @@ class PublicationFileBuilderTest < ActiveSupport::TestCase
   # The default logo is a file only a build's archive holds, so a render without one --
   # the live preview -- is given a file that does not point at it.
   test "the default logo can be left out, and a chosen one stays" do
-    plain = PublicationFileBuilder.new({ "theme" => "salem" }, default_logo: false).to_xml
-    chosen = PublicationFileBuilder.new({ "brandlogo" => "mine.png" }, default_logo: false).to_xml
+    plain = PublicationFileBuilder.new({ "theme" => "salem" }, build: false).to_xml
+    chosen = PublicationFileBuilder.new({ "brandlogo" => "mine.png" }, build: false).to_xml
 
     assert_no_match(/brandlogo/, plain)
     assert_match(%r{<css theme="salem"/>}, plain)
     assert_match(%r{<brandlogo source="mine.png"/>}, chosen)
+  end
+
+  # ---- where the theme's CSS comes from ----
+
+  # The CDN has each built-in theme as shipped, so choosing one is not a customization:
+  # building it locally would only slow the build down.
+  test "a theme that is only chosen comes from the CDN" do
+    [ {}, { "theme" => "salem" } ].each do |settings|
+      assert_no_match(/css-host/, xml(settings))
+    end
+    assert_no_match(/css-host/, layered(%(<publication><html><css style="wide"/></html></publication>)))
+  end
+
+  # A theme from the CDN ignores every other html/css attribute, so a build that sets one
+  # must build its theme locally -- while its JavaScript still comes from the CDN.
+  test "a customized theme is built locally" do
+    assert_match(%r{<resources host="cdn" css-host="local"/>}, xml("theme" => "salem", "dark_mode" => "no"))
+    assert_match(%r{<resources host="cdn" css-host="local"/>},
+                 layered(%(<publication><html><css palette="ocean"/></html></publication>)))
+    assert_match(%r{<resources host="cdn" css-host="local"/>},
+                 layered(%(<publication><html><css theme="custom"/></html></publication>)))
+  end
+
+  # The CSS is decided from what the levels chose together, not from one level alone.
+  test "a customization at any level builds the theme locally" do
+    assert_match(/css-host="local"/,
+                 layered(%(<publication><html><css primary-color="#123456"/></html></publication>),
+                         { "theme" => "denver" }))
+  end
+
+  test "an author cannot set where the theme's CSS comes from" do
+    assert_no_match(/css-host/, layered(%(<publication><html><resources css-host="local"/></html></publication>)))
+  end
+
+  # The live preview has no locally built theme to link to.
+  test "the live preview keeps the CDN theme even when it is customized" do
+    assert_no_match(/css-host/, PublicationFileBuilder.new({ "dark_mode" => "no" }, build: false).to_xml)
   end
 end
