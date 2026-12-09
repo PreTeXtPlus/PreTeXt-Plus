@@ -17,7 +17,8 @@ class PublicationFileBuilder
   # here: PreTeXt reads it from the docinfo now (directories/@external, 2026-07-30), where
   # the assembler writes it (archiveDocinfo in railsProjectMapping.js), and warns when a
   # publication file names it too. html/resources: the built site
-  # loads its JavaScript and CSS from the PreTeXt CDN rather than carrying its own copy.
+  # loads its JavaScript and CSS from the PreTeXt CDN rather than carrying its own copy --
+  # except the theme's CSS when an author customizes the theme (see LOCAL_CSS_UNLESS).
   # html/brandlogo: every build gets the PreTeXt.Plus logo, which ProjectArchiveBuilder
   # writes to DEFAULT_BRANDLOGO. It sits in a directory of its own because assets are
   # written as bare "<ref>.<ext>" beside it, and a ref cannot hold a "/" -- so no upload,
@@ -44,18 +45,32 @@ class PublicationFileBuilder
   # The paths of BASE no author may change, in the modal or in the XML.
   MANAGED = [ %w[ source directories ], %w[ html resources ] ].freeze
 
+  # The CDN carries each built-in theme only as PreTeXt ships it. Any other attribute on
+  # html/css (palette, provide-dark-mode, primary-color, ...) customizes the theme, and so
+  # does the "custom" theme -- and a theme from the CDN silently ignores both. So a build
+  # with either builds its theme CSS locally (html/resources/@css-host, PreTeXt 2026-12)
+  # while its JavaScript still comes from the CDN. These are the attributes that only
+  # *choose* a theme: @theme, and the deprecated @style and @shell. It is the same test as
+  # theme-css-warnings in pretext-html.xsl, which warns when a file gets this wrong.
+  LOCAL_CSS_UNLESS = %w[ theme style shell ].freeze
+  CUSTOM_THEME = "custom".freeze
+
   # `documents` is one Publication::Document per level, from the account down
   # (Publication::Settings#documents); a level that sets nothing may be nil. Callers
   # holding a hash of settings instead -- our keys, as the modal reads them, which is most
   # tests -- may pass that, and it is read as the one level that would store them.
   #
-  # `default_logo: false` leaves out the PreTeXt.Plus logo BASE points every build at. That
-  # file is one ProjectArchiveBuilder writes into a build's archive; anything rendering
-  # without an archive -- the editor's live preview -- would be pointing at an image that
-  # is not there. A logo an author chose is an asset of the project and is unaffected.
-  def initialize(documents, default_logo: true)
+  # `build: false` is for a render that is not a build -- the editor's live preview, which
+  # has no archive and builds no CSS. It leaves out two things a build gets:
+  #
+  # - the PreTeXt.Plus logo BASE points every build at. That file is one
+  #   ProjectArchiveBuilder writes into a build's archive; without one the page would
+  #   point at an image that is not there. A logo an author chose is an asset of the
+  #   project and is unaffected.
+  # - a locally built theme (LOCAL_CSS_UNLESS): the preview has no theme.css to link to.
+  def initialize(documents, build: true)
     @documents = documents.is_a?(Hash) ? [ self.class.document_for(documents) ] : documents.compact
-    @default_logo = default_logo
+    @build = build
   end
 
   def self.for(owner, **options)
@@ -84,6 +99,10 @@ class PublicationFileBuilder
     # author expects it in the file; last, so that nothing a level wrote can move it -- the
     # document strips these paths already, but they are what a build depends on. Not the
     # logo, which BASE only defaults and a subscriber's choice is meant to replace.
+    #
+    # Where the theme's CSS comes from is decided only after that, from the theme all the
+    # levels chose together -- so a customization at any level counts, and nothing a level
+    # wrote under html/resources can decide it.
     def nodes
       merged = merge_nodes!({}, starting_nodes)
       text_parts = {}
@@ -94,6 +113,13 @@ class PublicationFileBuilder
       end
 
       merge_nodes!(merged, base_nodes.slice(*MANAGED))
+      merged[%w[ html resources ]][:attributes]["css-host"] = "local" if @build && customized_theme?(merged)
+      merged
+    end
+
+    def customized_theme?(merged)
+      css = merged.dig(%w[ html css ], :attributes) || {}
+      css["theme"] == CUSTOM_THEME || css.keys.any? { |name| !LOCAL_CSS_UNLESS.include?(name) }
     end
 
     def merge_nodes!(into, from)
@@ -129,7 +155,7 @@ class PublicationFileBuilder
     end
 
     def base_nodes
-      base = @default_logo ? BASE : BASE.except(%w[ html brandlogo ])
+      base = @build ? BASE : BASE.except(%w[ html brandlogo ])
       base.transform_values { |attributes| { attributes: attributes.dup, text: nil } }
     end
 
