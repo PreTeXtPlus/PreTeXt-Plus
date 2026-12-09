@@ -1,6 +1,6 @@
 import type { Division, DivisionType } from "../../types/sections";
 import type { SnippetSourceFormat, SourceFormat } from "../../types/editor";
-import { displayTitle, slugifyTitle } from "../../sectionUtils";
+import { displayTitle, isMatterDivisionType, slugifyTitle } from "../../sectionUtils";
 
 /** Draft state for the inline division edit form. */
 export interface EditDraft {
@@ -74,13 +74,16 @@ export const DIVISION_ID_PREFIXES: Record<DivisionType, string> = {
   solutions: "sol",
   "reading-questions": "rq",
   paragraphs: "para",
-  frontmatter: "front",
+  // A document has one of each, so the type is the whole id (`deriveXmlId`
+  // of an untitled division is its prefix) — and the name `pretext new` and
+  // an import give the same division.
+  frontmatter: "frontmatter",
   preface: "pref",
   acknowledgement: "ack",
   dedication: "ded",
   biography: "bio",
   contributors: "contrib",
-  backmatter: "back",
+  backmatter: "backmatter",
   appendix: "app",
   index: "idx",
   colophon: "coloph",
@@ -132,18 +135,41 @@ export const TYPE_FULL_LABELS: Record<string, string> = {
 };
 
 /**
+ * Division types that need no title of their own: PreTeXt names the division
+ * for what it is ("Preface", "Index"), or — an introduction, front and back
+ * matter — prints no heading for it at all.
+ */
+const TITLE_OPTIONAL_TYPES: ReadonlySet<DivisionType> = new Set<DivisionType>([
+  "introduction",
+  "conclusion",
+  "frontmatter",
+  "backmatter",
+  "preface",
+  "acknowledgement",
+  "dedication",
+  "biography",
+  "contributors",
+  "index",
+  "colophon",
+]);
+
+/** Whether a division of `type` may be left untitled. */
+export function isTitleOptional(type: DivisionType | null | undefined): boolean {
+  return !!type && TITLE_OPTIONAL_TYPES.has(type);
+}
+
+/**
  * The name a division is shown under: its title as plain text (markup
- * stripped — see `displayTitle`). An untitled introduction/conclusion shows
- * its type name ("Introduction") rather than reading as untitled. Empty when
- * there is genuinely no title.
+ * stripped — see `displayTitle`). An untitled division of a type that needs
+ * no title (see {@link isTitleOptional}) shows its type name ("Introduction",
+ * "Front Matter") rather than reading as untitled. Empty when there is
+ * genuinely no title.
  */
 export const divisionDisplayTitle = (
   division: Pick<Division, "title" | "type"> & Partial<Pick<Division, "sourceFormat">>,
 ): string =>
   displayTitle({ title: division.title ?? "", sourceFormat: division.sourceFormat ?? "pretext" }) ||
-  (division.type === "introduction" || division.type === "conclusion"
-    ? TYPE_FULL_LABELS[division.type]
-    : "");
+  (isTitleOptional(division.type) ? TYPE_FULL_LABELS[division.type] : "");
 
 /**
  * Root document types the author can switch between from the TOC's root
@@ -205,6 +231,11 @@ const FLEXIBLE_DIVISION_TYPES: DivisionType[] = [
  * positionally constrained (first/last within their parent), so they're never
  * offered as a *choice*. A division that already is one keeps its type — see
  * `getSelectableDivisionTypes`.
+ *
+ * `frontmatter`/`backmatter` are positionally constrained too, but they are
+ * listed — last, so they are never the default — because the Contents tree is
+ * where one is created. They are offered only for a *new* child, and only
+ * until the parent has one: see `getSelectableDivisionTypes`.
  */
 export const ALLOWED_CHILD_DIVISION_TYPES: Record<
   DivisionType,
@@ -212,9 +243,10 @@ export const ALLOWED_CHILD_DIVISION_TYPES: Record<
 > = {
   // Chapter first: it's a book's usual child, and the head of each list is
   // what a newly added child defaults to (`defaultChildDivisionType`).
-  book: ["chapter", "part"],
-  article: ["section", ...FLEXIBLE_DIVISION_TYPES],
-  slideshow: ["section"],
+  book: ["chapter", "part", "frontmatter", "backmatter"],
+  article: ["section", ...FLEXIBLE_DIVISION_TYPES, "frontmatter", "backmatter"],
+  // A deck has the title page an article does, and nothing after its slides.
+  slideshow: ["section", "frontmatter"],
   part: ["chapter"],
   chapter: ["section", ...FLEXIBLE_DIVISION_TYPES],
   section: ["subsection", ...FLEXIBLE_DIVISION_TYPES],
@@ -233,18 +265,15 @@ export const ALLOWED_CHILD_DIVISION_TYPES: Record<
   solutions: [],
   "reading-questions": [],
   paragraphs: [],
-  // Front and back matter. Like `introduction`/`conclusion`, none of these
-  // appear in any *other* type's list: they are positionally constrained (a
-  // book has one frontmatter, first, and one backmatter, last), so they are
-  // never offered as a child to create. They arrive from an import, and
-  // `getSelectableDivisionTypes` keeps a division's own type selectable
-  // whether or not its parent lists it.
+  // What front and back matter hold. These are a book's lists: an article's
+  // frontmatter holds no divisions at all (its abstract is written in the
+  // frontmatter's own body), which `allowedChildTypes` accounts for.
+  // (`contributors` is a preface's, not the frontmatter's own.)
   frontmatter: [
     "preface",
     "acknowledgement",
     "dedication",
     "biography",
-    "contributors",
     "colophon",
   ],
   backmatter: [
@@ -268,6 +297,34 @@ export const ALLOWED_CHILD_DIVISION_TYPES: Record<
 };
 
 /**
+ * What a type alone cannot say about which children a division may take:
+ * where the division sits, and what it already holds. Every field is optional
+ * and an omitted one restricts nothing, so a caller that knows only the type
+ * gets the type's own rule.
+ */
+export interface ChildDivisionContext {
+  /**
+   * The type of the project's root. Decides what a `<frontmatter>` holds: a
+   * book's has prefaces and the like, an article's or a slideshow's nothing
+   * but its own body.
+   */
+  rootType?: DivisionType | null;
+  /**
+   * The types of the divisions the parent already places. A document has one
+   * `<frontmatter>` and one `<backmatter>`, so a parent holding either is not
+   * offered a second.
+   */
+  siblingTypes?: readonly DivisionType[];
+  /**
+   * True while choosing the type of a division that does not exist yet — the
+   * only time front or back matter is offered. An existing division is never
+   * turned into one (its body would be a chapter's), nor one into anything
+   * else.
+   */
+  creating?: boolean;
+}
+
+/**
  * The nesting rule for `type`, or `null` when there is none to apply: a
  * division whose type the host never supplied (it's derived from the source,
  * and LaTeX carries none) or one tagged with something outside
@@ -277,17 +334,40 @@ export const ALLOWED_CHILD_DIVISION_TYPES: Record<
  */
 function allowedChildTypes(
   type: DivisionType | null | undefined,
+  { rootType }: ChildDivisionContext = {},
 ): DivisionType[] | null {
   if (!type) return null;
+  if (type === "frontmatter" && (rootType === "article" || rootType === "slideshow")) {
+    return [];
+  }
   return ALLOWED_CHILD_DIVISION_TYPES[type] ?? null;
 }
 
-/** True when divisions may be nested inside a division of this type. */
+/**
+ * The types a *new* child of `parentType` may be given, in the order they are
+ * offered: the parent's rule, less a `<frontmatter>` or `<backmatter>` it
+ * already has. `null` when there is no rule to apply (see `allowedChildTypes`).
+ */
+function creatableChildTypes(
+  parentType: DivisionType | null | undefined,
+  context: ChildDivisionContext = {},
+): DivisionType[] | null {
+  const allowed = allowedChildTypes(parentType, context);
+  if (!allowed) return null;
+  const placed = context.siblingTypes ?? [];
+  return allowed.filter((t) => !isMatterDivisionType(t) || !placed.includes(t));
+}
+
+/**
+ * True when divisions may be nested inside a division of this type — when
+ * there is at least one type a new child of it could be given.
+ */
 export function canContainDivisions(
   type: DivisionType | null | undefined,
+  context: ChildDivisionContext = {},
 ): boolean {
-  const allowed = allowedChildTypes(type);
-  return allowed === null || allowed.length > 0;
+  const creatable = creatableChildTypes(type, context);
+  return creatable === null || creatable.length > 0;
 }
 
 /**
@@ -298,8 +378,9 @@ export function canContainDivisions(
  */
 export function defaultChildDivisionType(
   parentType: DivisionType | null | undefined,
+  context: ChildDivisionContext = {},
 ): DivisionType {
-  return allowedChildTypes(parentType)?.[0] ?? "section";
+  return creatableChildTypes(parentType, context)?.[0] ?? "section";
 }
 
 /**
@@ -313,12 +394,24 @@ export function defaultChildDivisionType(
  * stranded by an edit to its parent's type). The dropdown is what the form
  * displays *and* what Save persists, so a type missing from the list would be
  * shown as some other type and silently rewritten on save.
+ *
+ * Front and back matter are the exception in both directions. They are
+ * offered only to a division being created (`context.creating`), and only
+ * while the parent has none (`context.siblingTypes`); and a division that
+ * already is one is offered nothing else, since neither its body nor its place
+ * in the document would suit any other type.
  */
 export function getSelectableDivisionTypes(
   parentType: DivisionType | null | undefined,
   currentType?: DivisionType | null,
+  context: ChildDivisionContext = {},
 ): DivisionType[] {
-  const allowed = allowedChildTypes(parentType) ?? REGULAR_DIVISION_TYPES;
+  if (!context.creating && isMatterDivisionType(currentType)) return [currentType];
+  const allowed = (
+    (context.creating
+      ? creatableChildTypes(parentType, context)
+      : allowedChildTypes(parentType, context)) ?? REGULAR_DIVISION_TYPES
+  ).filter((t) => context.creating || !isMatterDivisionType(t));
   if (!currentType || allowed.includes(currentType)) return allowed;
   return [currentType, ...allowed];
 }
@@ -338,12 +431,12 @@ export function getSelectableDivisionTypes(
  */
 export function divisionTypeOptions(
   currentType: DivisionType,
-  { isRoot = false, parentType = null }: {
+  { isRoot = false, parentType = null, ...context }: {
     isRoot?: boolean;
     parentType?: DivisionType | null;
-  },
+  } & ChildDivisionContext,
 ): DivisionType[] {
-  if (!isRoot) return getSelectableDivisionTypes(parentType, currentType);
+  if (!isRoot) return getSelectableDivisionTypes(parentType, currentType, context);
   return SWITCHABLE_ROOT_TYPES.includes(currentType)
     ? SWITCHABLE_ROOT_TYPES
     : [currentType];

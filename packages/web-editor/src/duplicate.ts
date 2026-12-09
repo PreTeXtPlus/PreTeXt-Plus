@@ -8,7 +8,7 @@ import { dedupeXmlIds, type XmlIdRename } from "@pretextbook/import";
 import type { Asset } from "./types/editor";
 import type { Division } from "./types/sections";
 import { generatorFor } from "./generators";
-import { parseDivisionRefEntries } from "./sectionUtils";
+import { isMatterDivisionType, parseDivisionRefEntries } from "./sectionUtils";
 
 /**
  * Which kinds of record the host can duplicate — each needs the host's
@@ -49,10 +49,11 @@ export function canDuplicateAsset(asset: Asset, support: DuplicateSupport): bool
  * divisions. A child is placed by a `<plus:* ref/>` in its parent's body, so
  * a copied body would place every child a second time, under the same ids —
  * copying a whole subtree is a different operation. A commented-out child
- * counts too: uncommenting it in the copy would do the same.
+ * counts too: uncommenting it in the copy would do the same. Nor front or
+ * back matter, of which a document has one.
  */
 export function canDuplicateDivision(division: Division, isRoot: boolean): boolean {
-  if (isRoot) return false;
+  if (isRoot || isMatterDivisionType(division.type)) return false;
   return parseDivisionRefEntries(division.source, division.sourceFormat).length === 0;
 }
 

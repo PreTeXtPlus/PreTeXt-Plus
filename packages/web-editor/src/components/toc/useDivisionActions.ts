@@ -1,9 +1,11 @@
-import type { Division } from "../../types/sections";
+import type { Division, DivisionType } from "../../types/sections";
 import { proseFormatOf, type SourceFormat } from "../../types/editor";
 import {
   insertDivisionRef,
+  parseDivisionRefsWithTypes,
   removeDivisionRef,
 } from "../../sectionUtils";
+import type { ChildDivisionContext } from "./types";
 import { useEditorStore } from "../../store/hooks";
 
 /**
@@ -91,6 +93,21 @@ export function useDivisionActions() {
   const getDivisionType = (xmlId: string | null) =>
     (xmlId && divisions?.find((d) => d.xmlId === xmlId)?.type) || null;
 
+  // What the type rules need to know about a parent beyond its own type (see
+  // `ChildDivisionContext`): the project's root type, and what the parent
+  // already places — read off its placeholders, which name each child's type.
+  const childContext = (parentXmlId: string | null): ChildDivisionContext => {
+    const parent = parentXmlId
+      ? divisions?.find((d) => d.xmlId === parentXmlId)
+      : undefined;
+    return {
+      rootType: (rootDivision?.type ?? null) as DivisionType | null,
+      siblingTypes: parent
+        ? parseDivisionRefsWithTypes(parent.source, parent.sourceFormat).map((r) => r.type)
+        : [],
+    };
+  };
+
   return {
     divisions,
     rootDivision,
@@ -99,5 +116,6 @@ export function useDivisionActions() {
     handleDelete,
     handlePlaceOrphan,
     getDivisionType,
+    childContext,
   };
 }

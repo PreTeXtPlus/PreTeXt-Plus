@@ -88,7 +88,7 @@ const NewItemPane = ({
   const editDraft = useEditorStore((s) => s.editDraft);
   const setEditDraft = useEditorStore((s) => s.setEditDraft);
   const commitSectionEdit = useEditorStore((s) => s.commitSectionEdit);
-  const { divisions, getDivisionType } = useDivisionActions();
+  const { divisions, getDivisionType, childContext } = useDivisionActions();
   const removeSnippetRefFromDocument = useEditorStore(
     (s) => s.removeSnippetRefFromDocument,
   );
@@ -182,6 +182,7 @@ const NewItemPane = ({
         <SectionEditForm
           draft={editDraft}
           parentType={getDivisionType(creating.parentXmlId)}
+          context={childContext(creating.parentXmlId)}
           onDraftChange={setEditDraft}
           onCommit={commitSectionEdit}
           onCancel={cancelCreate}

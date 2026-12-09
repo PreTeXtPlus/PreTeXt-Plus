@@ -5,6 +5,7 @@ import { divisionRefTag } from "../../sectionUtils";
 import { useEditorStore } from "../../store/hooks";
 import {
   divisionTypeOptions,
+  isTitleOptional,
   TYPE_FULL_LABELS,
 } from "../toc/types";
 import { useDivisionActions } from "../toc/useDivisionActions";
@@ -64,11 +65,17 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
       placement.kind === "root"
         ? null
         : getDivisionType(placement.parentXmlId ?? rootDivision?.xmlId ?? null),
+    rootType: rootDivision?.type,
   });
 
+  // A preface is a "Preface" without being told so, and front matter prints
+  // no heading at all: those may be left (or made) untitled.
+  const titleOptional = isTitleOptional(division.type);
   const commitTitle = (next: string): string | void => {
     const title = next.trim();
-    if (!title) return "Enter a title, or press Escape to keep the current one.";
+    if (!title && !titleOptional) {
+      return "Enter a title, or press Escape to keep the current one.";
+    }
     if (title !== division.title) {
       return updateDivisionProperties(division.xmlId, { title });
     }
@@ -99,7 +106,7 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
       <SettingsField label="Title" htmlFor="division-settings-title">
         <CommitField
           id="division-settings-title"
-          placeholder="My division"
+          placeholder={titleOptional ? TYPE_FULL_LABELS[division.type] : "My division"}
           value={division.title}
           onCommit={commitTitle}
           autoSelect

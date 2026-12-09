@@ -84,6 +84,7 @@ import {
   parseDivisionRefsWithTypes,
   createDivisionWithId,
   insertDivisionRef,
+  isMatterDivisionType,
   wrapDivisionForPreview,
   assembleExercisePreviewSource,
   assembleSnippetPreviewSource,
@@ -1468,13 +1469,22 @@ const EditorsInner = (props: EditorsInnerProps) => {
     const parent = parentXmlId
       ? settledDivisions().find((d) => d.xmlId === parentXmlId)
       : undefined;
+    // Front and back matter are PreTeXt and untitled whatever the draft
+    // says, and start with what they must hold rather than a paragraph (see
+    // `createDivisionContent`).
+    const isMatter = isMatterDivisionType(draft.type);
+    const sourceFormat = isMatter ? "pretext" : draft.sourceFormat;
     const newDiv: Division = {
       id: draft.xmlId,
       xmlId: draft.xmlId,
-      title: draft.title,
+      title: isMatter ? "" : draft.title,
       type: draft.type,
-      sourceFormat: draft.sourceFormat,
-      source: createDivisionContent(draft.sourceFormat),
+      sourceFormat,
+      source: createDivisionContent(
+        sourceFormat,
+        draft.type,
+        rootDivision?.type,
+      ),
     };
     // One transaction: the division's entry and the parent's `<plus:* ref/>`
     // placeholder pointing at it must reach peers together, or they briefly
