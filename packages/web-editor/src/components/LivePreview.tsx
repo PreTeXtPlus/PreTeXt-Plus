@@ -33,6 +33,7 @@ import type { PreviewScope } from "../store/editorStore";
 import { inlinePreviewRenderer, type PreviewRenderer } from "./previewRenderer";
 import type { PtxSourceMap, SourceMapEntry } from "@pretextbook/pretext-html";
 import { rewriteGeneratedImages, type GeneratedImageResolver } from "../generators/previewImages";
+import { guardPreviewPage } from "./previewGuard";
 import {
   deliverIframePages,
   markIframePages,
@@ -669,7 +670,10 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       // Unconditionally, "off" included: the print bridge keeps its answer on
       // a window property, so a page delivered without one would inherit
       // whatever the previous delivery said.
-      return applyPrintPreview(page, printoutId ?? undefined);
+      const printed = applyPrintPreview(page, printoutId ?? undefined);
+      // Last, and on every page: this document shares the editor's origin, so
+      // nothing in the source may get to run script in it (see previewGuard.ts).
+      return guardPreviewPage(printed);
     }, [previewHtml, previewPages, renderTarget, revealView, revealZoom, printoutId, generatedImageUrl]);
 
     // The interactives' pages as their iframes get them: `external/…` resolved

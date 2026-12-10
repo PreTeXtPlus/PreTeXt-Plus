@@ -326,6 +326,18 @@ require the Python toolchain. (A generated asset's own preview is another
 matter: see `generatorRuntimes`, which renders PreFigure and TikZ in the
 browser and hands Asymptote and Sage to a host's build server.)
 
+**If the page you post back comes from your app's own origin, guard it.** It
+loads straight into the preview frame, where a script has your user's session
+in reach, and a document can carry one: MathJax's `\href{javascript:…}{x}` is a
+formula that runs script when clicked. The editor writes a guard against that
+into every page it renders itself; a page your server builds never passes
+through the editor, so your server has to add it. Bundle
+`@pretextbook/web-editor/preview-guard` as a script of its own that runs
+`PREVIEW_GUARD_SOURCE`, and put a plain `<script src>` for it — not a module,
+not deferred — first in the page's `<head>`, so it runs before the page
+configures MathJax. A page served from another origin cannot reach your app and
+needs nothing.
+
 When a render fails (most often because the document is not yet well-formed
 mid-edit), the last successful preview stays on screen and a dismissible
 banner reports the problem.

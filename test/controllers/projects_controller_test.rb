@@ -2,6 +2,9 @@ require "test_helper"
 
 class ProjectsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+
+  # The <script> ProjectsController#preview adds to a page the build server made.
+  PREVIEW_GUARD_TAG = %r{<script [^>]*data-ptx-preview-guard[^>]*></script>}
   setup do
     @project = projects(:one)
     @user = users(:one)
@@ -1176,7 +1179,64 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
       post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
     end
     assert_response :success
-    assert_equal "<html><body>stub</body></html>", response.body
+    assert_no_match(/<base\b/, response.body)
+    assert_equal "<html><body>stub</body></html>", response.body.sub(PREVIEW_GUARD_TAG, "")
+  end
+
+  # The built page renders on this origin, in the editor's preview frame, so nothing an
+  # author wrote may get to run script in it -- and a `javascript:` address is a script
+  # (MathJax's \href makes a formula that runs one when clicked). The guard that stops
+  # it has to be the first script the page runs: it works by being there before the
+  # page configures MathJax. See ProjectsController#guard_preview_page.
+  test "preview puts the guard first in the built page's head, ahead of its own scripts" do
+    built = '<!DOCTYPE html><html lang="en-US"><head xmlns:og="http://ogp.me/ns#"><title>T</title>' \
+            '<script type="module">startMathJax({});</script></head><body><p>Hello</p></body></html>'
+    stub_preview_server(body: built) do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+
+    assert_response :success
+    guard = response.body[PREVIEW_GUARD_TAG]
+    assert guard, "the built page has no guard"
+    assert_equal '<!DOCTYPE html><html lang="en-US"><head xmlns:og="http://ogp.me/ns#">',
+                 response.body[0, response.body.index(guard)]
+    assert_equal built, response.body.sub(guard, "")
+
+    # A file of its own, run as the parser reaches it: a module or a deferred script
+    # would run after the page had set MathJax up.
+    assert_match %r{\A<script src="/assets/preview_guard-[^"]+\.js"}, guard
+    assert_no_match(/defer|async|type=/, guard)
+  end
+
+  test "preview guards a page with no head, without pushing a doctype out of first place" do
+    stub_preview_server(body: "<!DOCTYPE html><p>Hello</p>") do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+    assert_match(/\A<!DOCTYPE html><script [^>]*data-ptx-preview-guard/, response.body)
+
+    stub_preview_server(body: "<p>Hello</p>") do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+    assert_match(/\A<script [^>]*data-ptx-preview-guard/, response.body)
+  end
+
+  # The anonymous editor posts to the same action, and its page is on this origin too.
+  test "tryit's preview is guarded as a project's is" do
+    sign_out @user
+    stub_preview_server(body: "<html><head></head><body>stub</body></html>") do
+      post tryit_preview_url, params: { source: "<section/>", title: "Test" }
+    end
+
+    assert_response :success
+    assert_match PREVIEW_GUARD_TAG, response.body
+  end
+
+  test "preview leaves an empty answer from the build server empty" do
+    stub_preview_server(body: "") do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+
+    assert_equal "", response.body
   end
 
   # "icon" is an ordinary ref now: nothing stands in for a project that has no such asset.
