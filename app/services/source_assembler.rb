@@ -212,6 +212,7 @@ class SourceAssembler
       {
         id: exercise.id,
         ref: exercise.ref,
+        kind: exercise.kind,
         title: exercise.title,
         source: exercise.source,
         source_format: exercise.source_format,

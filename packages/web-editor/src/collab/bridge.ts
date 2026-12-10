@@ -32,7 +32,7 @@
 import * as Y from "yjs";
 import type { Division } from "../types/sections";
 import type { DivisionChanges, EditorStoreInstance } from "../store/editorStore";
-import type { Asset, Exercise, RecordKind, Snippet } from "../types/editor";
+import type { Asset, Exercise, ProjectFile, RecordKind, Snippet } from "../types/editor";
 import { isValidRef, uniqueRef } from "../sectionUtils";
 import type {
   CollabInvariantViolation,
@@ -42,6 +42,7 @@ import type {
 import {
   applyAssetFields,
   applyExerciseFields,
+  applyFileFields,
   applySnippetFields,
   assetEntryToSnapshot,
   entryToSnapshot,
@@ -51,14 +52,17 @@ import {
   getEntryText,
   getMetaMap,
   getExercisesMap,
+  getFilesMap,
   getSnippetsMap,
   makeAssetEntry,
   makeDivisionEntry,
   makeExerciseEntry,
+  makeFileEntry,
   makeSnippetEntry,
   makeText,
   markDeleted,
   exerciseEntryToSnapshot,
+  fileEntryToSnapshot,
   snippetEntryToSnapshot,
   type CollabDivisionSnapshot,
 } from "./schema";
@@ -101,6 +105,9 @@ export class CollabBridge {
   /** Exercise entry key (record id) ↔ current `ref`, both directions. Same reason as assets. */
   private readonly keyToExerciseRef = new Map<string, string>();
   private readonly exerciseRefToKey = new Map<string, string>();
+  /** File entry key (record id) ↔ `ref`, both directions. */
+  private readonly keyToFileRef = new Map<string, string>();
+  private readonly fileRefToKey = new Map<string, string>();
   private attached = false;
 
   // A tiny external-store handle so React re-renders when the set of doc
@@ -183,6 +190,7 @@ export class CollabBridge {
     for (const a of state.projectAssets ?? []) if (a.ref) taken.add(a.ref);
     for (const sn of state.projectSnippets ?? []) taken.add(sn.ref);
     for (const ex of state.projectExercises ?? []) taken.add(ex.ref);
+    for (const f of state.projectFiles ?? []) taken.add(f.ref);
     return taken;
   }
 
@@ -240,6 +248,7 @@ export class CollabBridge {
     getAssetsMap(this.doc).observeDeep(this.onAssetsEvents);
     getSnippetsMap(this.doc).observeDeep(this.onSnippetsEvents);
     getExercisesMap(this.doc).observeDeep(this.onExercisesEvents);
+    getFilesMap(this.doc).observeDeep(this.onFilesEvents);
     getMetaMap(this.doc).observe(this.onMetaEvent);
     this.normalizeLineEndings();
     this.reconcileFromDoc();
@@ -260,6 +269,7 @@ export class CollabBridge {
         getAssetsMap(this.doc),
         getSnippetsMap(this.doc),
         getExercisesMap(this.doc),
+        getFilesMap(this.doc),
       ]) {
         map.forEach((entry) => {
           const text = getEntryText(entry);
@@ -276,6 +286,7 @@ export class CollabBridge {
     getAssetsMap(this.doc).unobserveDeep(this.onAssetsEvents);
     getSnippetsMap(this.doc).unobserveDeep(this.onSnippetsEvents);
     getExercisesMap(this.doc).unobserveDeep(this.onExercisesEvents);
+    getFilesMap(this.doc).unobserveDeep(this.onFilesEvents);
     getMetaMap(this.doc).unobserve(this.onMetaEvent);
   }
 
@@ -293,14 +304,18 @@ export class CollabBridge {
         ? this.snippetRefToKey.get(ref)
         : kind === "exercise"
           ? this.exerciseRefToKey.get(ref)
-          : this.assetRefToKey.get(ref);
+          : kind === "file"
+            ? this.fileRefToKey.get(ref)
+            : this.assetRefToKey.get(ref);
     if (!key) return undefined;
     const map =
       kind === "snippet"
         ? getSnippetsMap(this.doc)
         : kind === "exercise"
           ? getExercisesMap(this.doc)
-          : getAssetsMap(this.doc);
+          : kind === "file"
+            ? getFilesMap(this.doc)
+            : getAssetsMap(this.doc);
     return getEntryText(map.get(key));
   }
 
@@ -656,6 +671,81 @@ export class CollabBridge {
     return previous;
   }
 
+  /**
+   * Mirror a locally created project file into the doc, as
+   * {@link localSnippetAdd} does a snippet. A binary file is published once
+   * the host has its bytes, as an asset is.
+   */
+  localFileAdd(file: ProjectFile): void {
+    if (!file.id) return;
+    if (!this.acceptRef("file", file.id, file.ref, "localFileAdd")) return;
+    const files = getFilesMap(this.doc);
+    this.doc.transact(() => {
+      const existing = files.get(file.id as string);
+      if (existing) {
+        applyFileFields(existing, file);
+        if (!file.binary) this.syncEntryText(existing, file.source);
+      } else files.set(file.id as string, makeFileEntry(file));
+      getDeletedMap(this.doc).delete(file.id as string);
+    }, this.localOrigin);
+    this.trackFileKey(file.id, file);
+    this.bump();
+  }
+
+  /**
+   * Mirror an edit to a file's fields. `previousRef` names the ref the
+   * file had before this edit, when the edit renames it.
+   */
+  localFileUpdate(file: ProjectFile, previousRef?: string): void {
+    const key =
+      file.id ?? this.fileRefToKey.get(previousRef ?? file.ref ?? "");
+    if (!key) return;
+    if (
+      file.ref !== undefined &&
+      !this.acceptRef("file", key, file.ref, "localFileUpdate")
+    ) {
+      return;
+    }
+    const files = getFilesMap(this.doc);
+    this.doc.transact(() => {
+      const entry = files.get(key);
+      if (entry) {
+        applyFileFields(entry, file);
+        if (!file.binary) this.syncEntryText(entry, file.source);
+      } else files.set(key, makeFileEntry(file));
+    }, this.localOrigin);
+    this.trackFileKey(key, file);
+    this.bump();
+  }
+
+  localFileRemove(file: ProjectFile): void {
+    const key = file.id ?? this.fileRefToKey.get(file.ref ?? "");
+    if (!key) return;
+    this.doc.transact(() => {
+      getFilesMap(this.doc).delete(key);
+      markDeleted(this.doc, "file", key);
+    }, this.localOrigin);
+    this.untrackFileKey(key);
+    this.bump();
+  }
+
+  private trackFileKey(key: string, file: ProjectFile): void {
+    this.untrackFileKey(key);
+    const current = file.ref;
+    this.keyToFileRef.set(key, current);
+    this.fileRefToKey.set(current, key);
+  }
+
+  /** Mirrors {@link untrackAssetKey} — see there for why the ownership check matters. */
+  private untrackFileKey(key: string): string | undefined {
+    const previous = this.keyToFileRef.get(key);
+    this.keyToFileRef.delete(key);
+    if (previous === undefined) return undefined;
+    if (this.fileRefToKey.get(previous) !== key) return undefined;
+    this.fileRefToKey.delete(previous);
+    return previous;
+  }
+
   localTitleChange(title: string): void {
     this.doc.transact(() => {
       getMetaMap(this.doc).set("title", title);
@@ -811,6 +901,29 @@ export class CollabBridge {
         state.removeExerciseFromPool(exercise);
       } else if (!exercises.has(exercise.id)) {
         this.localExerciseAdd(exercise);
+      }
+    }
+
+    const files = getFilesMap(this.doc);
+    files.forEach((entry, key) => {
+      const snapshot = fileEntryToSnapshot(key, entry);
+      this.trackFileKey(key, snapshot);
+      const pooled = this.store
+        .getState()
+        .projectFiles?.find((s) => s.id === key);
+      if (pooled && pooled.ref !== snapshot.ref) {
+        state.renameFileInPool(pooled.ref, snapshot);
+      } else {
+        state.updateFileInPool(snapshot);
+      }
+    });
+
+    for (const file of [...(this.store.getState().projectFiles ?? [])]) {
+      if (!file.id) continue;
+      if (deleted.get(file.id) === "file") {
+        state.removeFileFromPool(file);
+      } else if (!files.has(file.id)) {
+        this.localFileAdd(file);
       }
     }
 
@@ -1113,6 +1226,69 @@ export class CollabBridge {
       state.updateExerciseInPool(exercise);
     }
     this.trackExerciseKey(key, exercise);
+    return previous !== current;
+  }
+
+  private onFilesEvents = (
+    events: Y.YEvent<any>[],
+    transaction: Y.Transaction,
+  ): void => {
+    if (this.isLocal(transaction)) return;
+    const state = this.store.getState();
+    const files = getFilesMap(this.doc);
+    let structureChanged = false;
+
+    for (const event of events) {
+      if (event.target === files) {
+        event.changes.keys.forEach((change, key) => {
+          if (change.action === "delete") {
+            const previous = this.untrackFileKey(key);
+            if (previous === undefined) return;
+            state.removeFileFromPool({
+              id: key,
+              ref: previous,
+              path: "",
+              source: "",
+            });
+            structureChanged = true;
+            return;
+          }
+          const entry = files.get(key);
+          if (!entry) return;
+          this.applyRemoteFile(key, fileEntryToSnapshot(key, entry));
+          structureChanged = true;
+        });
+      } else if (
+        (event.target instanceof Y.Map && event.path.length === 1) ||
+        event.target instanceof Y.Text
+      ) {
+        const key = String(event.path[0]);
+        const entry = files.get(key);
+        if (!entry) continue;
+        if (this.applyRemoteFile(key, fileEntryToSnapshot(key, entry))) {
+          structureChanged = true;
+        }
+      }
+    }
+
+    if (structureChanged) this.bump();
+  };
+
+  /** Returns whether the record's ref changed (or it is newly tracked). */
+  private applyRemoteFile(key: string, file: ProjectFile): boolean {
+    const state = this.store.getState();
+    const previous = this.keyToFileRef.get(key);
+    const current = file.ref;
+    if (
+      previous !== undefined &&
+      previous !== current &&
+      this.fileRefToKey.get(previous) === key
+    ) {
+      state.renameFileInPool(previous, file);
+    } else {
+      state.updateFileInPool(file);
+    }
+    this.trackFileKey(key, file);
     return previous !== current;
   }
 

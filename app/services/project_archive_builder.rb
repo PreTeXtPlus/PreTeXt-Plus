@@ -100,6 +100,13 @@ class ProjectArchiveBuilder
         zip.write(asset.file.download)
       end
 
+      # What the interactives load, each where its interactive's `@source` (or
+      # `@css`, or a slate) says it is.
+      @project.files.each do |file|
+        zip.put_next_entry("#{EXTERNAL_DIR}/#{file.path}")
+        zip.write(file.file_body)
+      end
+
       # The PreTeXt.Plus logo every publication file points at unless a subscriber has
       # chosen their own -- see PublicationFileBuilder::DEFAULT_BRANDLOGO for why it has a
       # directory to itself.

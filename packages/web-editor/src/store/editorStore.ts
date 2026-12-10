@@ -26,10 +26,11 @@
  * they are stable while always calling the latest mode-routed callback.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { Asset, Exercise, FeedbackSubmission, Snippet, SourceFormat } from "../types/editor";
+import type { Asset, Exercise, FeedbackSubmission, ProjectFile, Snippet, SourceFormat } from "../types/editor";
 import type { Division, DivisionType } from "../types/sections";
 import type { EditDraft } from "../components/toc/types";
 import { sanitizeXmlId } from "../sectionUtils";
+import { isAuthoredInteractive } from "../interactives";
 import { ID_REQUIRED_MESSAGE, idTakenMessage, projectRefs } from "../idRules";
 import { NO_DUPLICATE_SUPPORT, type DuplicateSupport } from "../duplicate";
 
@@ -70,6 +71,8 @@ const sameSnippetRef = (a: Snippet, b: Snippet): boolean => a.ref === b.ref;
 
 /** Exercise identity within a project, by `ref`. Mirrors {@link sameSnippetRef}. */
 const sameExerciseRef = (a: Exercise, b: Exercise): boolean => a.ref === b.ref;
+/** File identity within a project, by `ref` (never its `path`, which may change). */
+const sameFileRef = (a: ProjectFile, b: ProjectFile): boolean => a.ref === b.ref;
 
 /**
  * Breakpoint shared by `isNarrowScreen` (tabs vs. split layout) and the TOC's
@@ -270,6 +273,7 @@ export interface ExternalUpdate {
   projectAssets?: Asset[];
   projectSnippets?: Snippet[];
   projectExercises?: Exercise[];
+  projectFiles?: ProjectFile[];
   rootDivisionId?: string;
   activeDivisionId?: string | null;
   title?: string;
@@ -319,7 +323,7 @@ type ModalKey =
 export type CreateRequest =
   | { kind: "division"; parentXmlId: string | null }
   | { kind: "snippet"; resolveRef?: string }
-  | { kind: "exercise"; resolveRef?: string }
+  | { kind: "exercise"; resolveRef?: string; interactive?: boolean }
   | { kind: "asset"; resolveRef?: string; replaceRef?: string }
   | { kind: "duplicate"; of: OpenItem };
 
@@ -331,7 +335,7 @@ export type CreateRequest =
  * root division.
  */
 export type OpenItem = {
-  kind: "division" | "snippet" | "exercise" | "asset";
+  kind: "division" | "snippet" | "exercise" | "asset" | "file";
   ref: string;
 };
 
@@ -353,7 +357,7 @@ export const selectOpenDivisionId = (s: {
  * project-wide find/replace panel, which shares the explorer's slot rather
  * than docking beside it.
  */
-export type ExplorerView = "toc" | "snippets" | "exercises" | "assets" | "find";
+export type ExplorerView = "toc" | "snippets" | "exercises" | "interactives" | "assets" | "find";
 
 /**
  * All callbacks wired by Editors.tsx that deep components need to call.
@@ -392,6 +396,8 @@ export interface EditorCallbacks {
   exerciseRemove?: (exercise: Exercise) => void;
   /** Remove every `<plus:exercise ref/>` placeholder for an unresolved ref from source. */
   exerciseRefRemove?: (ref: string) => void;
+  /** Remove a project file (optimistic pool drop + host persistence). */
+  fileRemove?: (file: ProjectFile) => void;
   updateTitle: (title: string) => void;
   updateLanguage: (language: string) => void;
   feedbackSubmit?: (feedback: FeedbackSubmission) => void | Promise<void>;
@@ -431,6 +437,11 @@ export interface EditorStoreState {
    * {@link EditorStoreState.projectSnippets}.
    */
   projectExercises: Exercise[] | undefined;
+  /**
+   * Authoritative pool of the files interactives load, owned like
+   * {@link EditorStoreState.projectSnippets}.
+   */
+  projectFiles: ProjectFile[] | undefined;
   title: string;
   docinfo: string;
   commonDocinfo: string;
@@ -564,6 +575,8 @@ export interface EditorStoreState {
   openSnippet: (ref: string) => void;
   /** Open a project exercise in the exercise designer. */
   openExercise: (ref: string) => void;
+  /** Open a project file (by its `ref`) in the code editor. */
+  openFile: (ref: string) => void;
   /** Open a project asset's source in the code editor. */
   openAsset: (ref: string) => void;
   /**
@@ -736,6 +749,18 @@ export interface EditorStoreState {
   /** Optimistically remove the exercise matching `exercise` by ref from the pool. */
   removeExerciseFromPool: (exercise: Exercise) => void;
 
+  // Files (what interactives load; see `src/interactives/files.ts`)
+  /** Remove a project file (pool + host persistence). */
+  removeFile: (file: ProjectFile) => void;
+  /** Optimistically add an file to the pool (no-op if its ref is taken). */
+  addFileToPool: (file: ProjectFile) => void;
+  /** Optimistically replace the pool entry matching `file` by ref (adding it if absent). */
+  updateFileInPool: (file: ProjectFile) => void;
+  /** Optimistically rename an file's `ref`. See {@link renameSnippetInPool}. */
+  renameFileInPool: (oldRef: string, newFile: ProjectFile) => void;
+  /** Optimistically remove the file matching `file` by ref from the pool. */
+  removeFileFromPool: (file: ProjectFile) => void;
+
   updateTitle: (title: string) => void;
   updateLanguage: (language: string) => void;
   feedbackSubmit: (feedback: FeedbackSubmission) => void;
@@ -777,6 +802,7 @@ export interface EditorStoreInit {
   /** Optional (unlike `projectAssets`) so existing hosts/tests need no change to keep compiling. */
   projectSnippets?: Snippet[];
   projectExercises?: Exercise[];
+  projectFiles?: ProjectFile[];
   /** The host's URL for the project; keys the saved TOC tree shape (see {@link tocTreeKey}). */
   projectUrl?: string;
 }
@@ -848,8 +874,16 @@ const noCreation = {
 const drawerOpenByDefault = (
   item: OpenItem,
   projectAssets: readonly Asset[] | undefined,
+  projectExercises?: readonly Exercise[],
 ): boolean => {
   if (item.kind === "division") return false;
+  // An interactive's body is what the author is there to edit, as an
+  // authored image's source is.
+  if (item.kind === "exercise") {
+    return !isAuthoredInteractive(projectExercises?.find((e) => e.ref === item.ref));
+  }
+  // A file is opened to be edited; its settings are a name and little else.
+  if (item.kind === "file") return false;
   if (item.kind !== "asset") return true;
   const asset = projectAssets?.find((a) => a.ref === item.ref);
   return asset ? !!asset.isFile : true;
@@ -869,7 +903,8 @@ const openItemState = (
   s: Pick<
     EditorStoreState,
     "openItem" | "openTabs" | "creating" | "isSettingsDrawerOpen" | "projectAssets"
-  >,
+  > &
+    Partial<Pick<EditorStoreState, "projectExercises">>,
   item: OpenItem,
   byAuthor = true,
 ): Partial<EditorStoreState> => {
@@ -884,7 +919,7 @@ const openItemState = (
     // The item itself, not its tab: `openItem` names what is open, nothing more.
     openItem: { kind: item.kind, ref: item.ref },
     openTabs,
-    isSettingsDrawerOpen: remembered ?? drawerOpenByDefault(item, s.projectAssets),
+    isSettingsDrawerOpen: remembered ?? drawerOpenByDefault(item, s.projectAssets, s.projectExercises),
     ...leaveCreation,
   };
 };
@@ -968,6 +1003,7 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
     projectAssets: init.projectAssets,
     projectSnippets: init.projectSnippets,
     projectExercises: init.projectExercises,
+    projectFiles: init.projectFiles,
     title: init.title,
     docinfo: init.docinfo,
     commonDocinfo: init.commonDocinfo,
@@ -1103,6 +1139,7 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
       set((s) => openItemState(s, { kind: "snippet", ref })),
     openExercise: (ref) =>
       set((s) => openItemState(s, { kind: "exercise", ref })),
+    openFile: (ref) => set((s) => openItemState(s, { kind: "file", ref })),
     openAsset: (ref) => set((s) => openItemState(s, { kind: "asset", ref })),
     closeTab: (item) => set((s) => closeTabState(s, item)),
     setTitle: (title) => set({ title }),
@@ -1355,6 +1392,42 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
           (a) => !sameExerciseRef(a, exercise),
         ),
         ...closeTabState(s, { kind: "exercise", ref: exercise.ref }, false),
+      })),
+    removeFile: (file) => bag.cbs.fileRemove?.(file),
+    addFileToPool: (file) =>
+      set((s) => {
+        const base = s.projectFiles ?? [];
+        if (base.some((a) => sameFileRef(a, file))) return {};
+        return { projectFiles: [...base, file] };
+      }),
+    updateFileInPool: (file) =>
+      set((s) => {
+        const base = s.projectFiles ?? [];
+        return base.some((a) => sameFileRef(a, file))
+          ? { projectFiles: base.map((a) => (sameFileRef(a, file) ? file : a)) }
+          : { projectFiles: [...base, file] };
+      }),
+    renameFileInPool: (oldRef, newFile) =>
+      set((s) => {
+        const base = s.projectFiles ?? [];
+        const filtered = base.filter(
+          (a) => a.ref !== oldRef && !sameFileRef(a, newFile),
+        );
+        const isOpen = s.openItem.kind === "file" && s.openItem.ref === oldRef;
+        return {
+          projectFiles: [...filtered, newFile],
+          openTabs: renameTab(s.openTabs, "file", oldRef, newFile.ref),
+          ...(isOpen
+            ? { openItem: { kind: "file" as const, ref: newFile.ref } }
+            : {}),
+        };
+      }),
+    removeFileFromPool: (file) =>
+      set((s) => ({
+        projectFiles: (s.projectFiles ?? []).filter(
+          (a) => !sameFileRef(a, file),
+        ),
+        ...closeTabState(s, { kind: "file", ref: file.ref }, false),
       })),
 
     updateTitle: (title) => bag.cbs.updateTitle(title),

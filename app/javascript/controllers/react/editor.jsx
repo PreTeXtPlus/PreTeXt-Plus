@@ -34,6 +34,8 @@ import {
   toEditorSnippet,
   railsExerciseToEditor,
   toEditorExercise,
+  railsFileToEditor,
+  toEditorFile,
   railsToEditorState,
 } from "./railsProjectMapping";
 import AccountArea from "./AccountArea";
@@ -228,6 +230,7 @@ const RECORD_POOLS = {
   snippet: "projectSnippets",
   exercise: "projectExercises",
   asset: "projectAssets",
+  file: "projectFiles",
 };
 const RECORD_KINDS = Object.keys(RECORD_POOLS);
 
@@ -379,6 +382,7 @@ function editorStateToCollabSeed(state) {
     assets: (state.projectAssets ?? []).filter((a) => a.id).map(toEditorAsset),
     snippets: (state.projectSnippets ?? []).filter((s) => s.id).map(toEditorSnippet),
     exercises: (state.projectExercises ?? []).filter((e) => e.id).map(toEditorExercise),
+    files: (state.projectFiles ?? []).filter((f) => f.id).map(toEditorFile),
   };
 }
 
@@ -498,6 +502,8 @@ function EditorApp({ config }) {
   const serverSnippets = useRef([]);
   // And for exercises.
   const serverExercises = useRef([]);
+  // And for the files interactives load.
+  const serverFiles = useRef([]);
   // The project's spell-check dictionary, mirrored the same way: the checker
   // reads it whenever it registers (on mount, and again on a format switch), so
   // going through a ref is what lets a later registration see words a
@@ -535,6 +541,7 @@ function EditorApp({ config }) {
     serverAssets.current = projectQuery.data.projectAssets;
     serverSnippets.current = projectQuery.data.projectSnippets;
     serverExercises.current = projectQuery.data.projectExercises;
+    serverFiles.current = projectQuery.data.projectFiles;
     dictionaryWords.current = projectQuery.data.dictionaryWords;
   }
 
@@ -910,12 +917,13 @@ function EditorApp({ config }) {
   // Same, but multipart -- the only way to hand Rails a real file upload for a
   // new file-backed asset (`assets_attributes[][file]` needs an actual
   // uploaded file, not a JSON string). `fields` becomes a single new entry at
-  // `assets_attributes[0]`.
-  const patchProjectAssetUpload = useCallback(
-    async (fields) => {
+  // `assets_attributes[0]` -- or of `files_attributes`, for a file an
+  // interactive loads.
+  const patchProjectUpload = useCallback(
+    async (collection, fields) => {
       const form = new FormData();
       Object.entries(fields).forEach(([key, value]) => {
-        if (value !== undefined) form.append(`project[assets_attributes][0][${key}]`, value);
+        if (value !== undefined) form.append(`project[${collection}][0][${key}]`, value);
       });
       const res = await fetch(apiBase, {
         method: "PATCH",
@@ -925,6 +933,10 @@ function EditorApp({ config }) {
       return handlePatchResponse(res, `Upload failed: ${res.status}`);
     },
     [apiBase, csrfToken, handlePatchResponse],
+  );
+  const patchProjectAssetUpload = useCallback(
+    (fields) => patchProjectUpload("assets_attributes", fields),
+    [patchProjectUpload],
   );
 
   // ----- Structural division changes: keep the working pool in sync --------
@@ -1105,6 +1117,7 @@ function EditorApp({ config }) {
       ...(serverAssets.current ?? []).map((p) => p.ref),
       ...(serverSnippets.current ?? []).map((p) => p.ref),
       ...(serverExercises.current ?? []).map((p) => p.ref),
+      ...(serverFiles.current ?? []).map((p) => p.ref),
     ]);
     if (!taken.has(base)) return base;
     let n = 2;
@@ -1418,6 +1431,73 @@ function EditorApp({ config }) {
     [patchProjectJson, invalidateSnippetQueries, recordRemoved],
   );
 
+  // ----- Files (what interactives load) ---------------------------------------
+  // A text file mirrors a snippet: the editor hands over its ref, path and
+  // text, and its later typing arrives through onContentChange. An upload
+  // mirrors an asset: the bytes go first, as multipart, and the record that
+  // comes back says where they are served.
+
+  const onCreateFile = useCallback(
+    async (file) => {
+      const json = await patchProjectJson({
+        files_attributes: [ { ref: file.ref, path: file.path, source: file.source ?? "" } ],
+      });
+      const created = toEditorFile(
+        railsFileToEditor((json.files ?? []).find((f) => f.ref === file.ref)),
+      );
+      recordCreated("file", created);
+      invalidateSnippetQueries();
+      return created;
+    },
+    [patchProjectJson, invalidateSnippetQueries, recordCreated],
+  );
+
+  const onFileUpload = useCallback(
+    async (upload, path, ref) => {
+      const json = await patchProjectUpload("files_attributes", { ref, path, file: upload });
+      const created = toEditorFile(
+        railsFileToEditor((json.files ?? []).find((f) => f.ref === ref)),
+      );
+      recordCreated("file", created);
+      invalidateSnippetQueries();
+      return created;
+    },
+    [patchProjectUpload, invalidateSnippetQueries, recordCreated],
+  );
+
+  // A file's path, keyed by `id`. A text file's text is sent too, since a
+  // metadata write carries every field (see writeRecord); an upload has none.
+  const onFileUpdate = useCallback(
+    async (file) => {
+      await writeRecord("file", toEditorFile(file), () =>
+        patchProjectJson({
+          files_attributes: [ {
+            id: file.id,
+            path: file.path,
+            ...(file.binary ? {} : { source: file.source ?? "" }),
+          } ],
+        }),
+      );
+      invalidateSnippetQueries();
+    },
+    [patchProjectJson, invalidateSnippetQueries, writeRecord],
+  );
+
+  const onFileRemove = useCallback(
+    (file) => {
+      recordRemoved("file", file.id);
+      return patchProjectJson({ files_attributes: [{ id: file.id, _destroy: true }] })
+        .then(() => invalidateSnippetQueries())
+        .catch((error) => {
+          console.error("Error removing file:", error);
+          if (!providerRef.current) {
+            alert("We couldn't remove this file. Please try again.");
+          }
+        });
+    },
+    [patchProjectJson, invalidateSnippetQueries, recordRemoved],
+  );
+
   // ----- Exercises -----------------------------------------------------------
   // Mirrors "Snippets" above. The editor hands over a whole new exercise -- its
   // ref, title, and the blank body and attributes of the type the author chose
@@ -1428,6 +1508,7 @@ function EditorApp({ config }) {
       const json = await patchProjectJson({
         exercises_attributes: [ {
           ref: exercise.ref,
+          kind: exercise.kind ?? "exercise",
           title: exercise.title ?? "",
           source: exercise.source ?? "",
           source_format: exercise.sourceFormat ?? "pretext",
@@ -1455,6 +1536,7 @@ function EditorApp({ config }) {
           exercises_attributes: [ {
             id: exercise.id,
             ref: exercise.ref,
+            kind: exercise.kind ?? "exercise",
             title: exercise.title ?? "",
             source: exercise.source ?? "",
             source_format: exercise.sourceFormat ?? "pretext",
@@ -1763,6 +1845,16 @@ function EditorApp({ config }) {
     [projectQuery.data],
   );
 
+  // And for the files interactives load.
+  const projectFiles = useMemo(
+    () =>
+      withWorkingSources(
+        projectQuery.data?.projectFiles ?? [],
+        working.current?.projectFiles,
+      ).map(toEditorFile),
+    [projectQuery.data],
+  );
+
   // A generated asset no browser renders (Asymptote, Sage), rendered on the full
   // build server through AssetRendersController: submit the source as typed, then
   // poll the signed URL it answers with until the job is done. The server is
@@ -2024,6 +2116,11 @@ function EditorApp({ config }) {
         onCreateSnippet={onCreateSnippet}
         onSnippetUpdate={onSnippetUpdate}
         onSnippetRemove={onSnippetRemove}
+        projectFiles={projectFiles}
+        onCreateFile={onCreateFile}
+        onFileUpload={onFileUpload}
+        onFileUpdate={onFileUpdate}
+        onFileRemove={onFileRemove}
         onCreateExercise={onCreateExercise}
         onExerciseUpdate={onExerciseUpdate}
         onExerciseRemove={onExerciseRemove}

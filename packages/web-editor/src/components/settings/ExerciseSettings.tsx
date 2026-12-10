@@ -8,7 +8,16 @@ import {
   type ExercisePlacementTag,
 } from "../../sectionUtils";
 import { effectiveDoenetmlVersion } from "../../doenet";
+import {
+  INTERACTIVE_PLATFORMS,
+  INTERACTIVE_PLATFORM_LABELS,
+  isAuthoredInteractive,
+  isInteractive,
+  missingAttrFiles,
+} from "../../interactives";
+import InteractiveFiles, { type FileActions } from "./InteractiveFiles";
 import { buildProjectExerciseView } from "../../exerciseView";
+import { canDuplicateExercise } from "../../duplicate";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import {
@@ -41,6 +50,8 @@ export interface ExerciseSettingsProps {
    * the host's error, which the field shows.
    */
   onSave: (exercise: Exercise, prevRef: string) => Promise<void>;
+  /** What can be done to an interactive's files; absent for a reader. */
+  fileActions?: FileActions;
   readOnly?: boolean;
 }
 
@@ -49,23 +60,30 @@ export interface ExerciseSettingsProps {
  * its id (the ref every embed names, and its `xml:id` and `@label`), the embed
  * code, and removal. Its body is the exercise designer itself.
  */
-const ExerciseSettings = ({ exercise, embedFormat, onSave, readOnly }: ExerciseSettingsProps) => {
+const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly }: ExerciseSettingsProps) => {
   const divisions = useEditorStore((s) => s.divisions);
   const projectExercises = useEditorStore((s) => s.projectExercises) ?? [];
   const docinfo = useEditorStore((s) => (s.useCommonDocinfo ? s.commonDocinfo : s.docinfo));
   const isDoenet = exercise.sourceFormat === "doenetml";
-  // A Doenet activity's embed code names the PreTeXt it is wrapped in.
-  const [placementTag, setPlacementTag] = useState<ExercisePlacementTag>("exercise");
-  const takenRefs = useTakenRefs();
-  const removeExercise = useEditorStore((s) => s.removeExercise);
-  const canDuplicate = useEditorStore((s) => s.duplicateSupport.exercise);
-  const startDuplicate = useEditorStore((s) => s.startDuplicate);
-  const removeExerciseRefFromDocument = useEditorStore((s) => s.removeExerciseRefFromDocument);
-
+  const isAuthored = isAuthoredInteractive(exercise);
+  const noun = isInteractive(exercise) ? "interactive" : "exercise";
   const row = buildProjectExerciseView(divisions, projectExercises).find(
     (r) => r.ref === exercise.ref,
   );
   const inDocument = row?.inDocument ?? false;
+  // A Doenet activity's embed code names the PreTeXt it is wrapped in. It
+  // starts as what the document already places it as; one not placed yet is an
+  // exercise or a bare interactive by which of the explorer's lists it is being
+  // looked at from, which is where it was just made.
+  const explorerView = useEditorStore((s) => s.explorerView);
+  const [placementTag, setPlacementTag] = useState<ExercisePlacementTag>(
+    () => row?.placedAs[0] ?? (explorerView === "interactives" ? "interactive" : "exercise"),
+  );
+  const takenRefs = useTakenRefs();
+  const removeExercise = useEditorStore((s) => s.removeExercise);
+  const duplicateSupport = useEditorStore((s) => s.duplicateSupport);
+  const startDuplicate = useEditorStore((s) => s.startDuplicate);
+  const removeExerciseRefFromDocument = useEditorStore((s) => s.removeExerciseRefFromDocument);
 
   const commitTitle = async (next: string): Promise<void> => {
     const title = next.trim();
@@ -95,12 +113,16 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, readOnly }: ExerciseS
     await onSave({ ...exercise, attrs }, exercise.ref);
   };
 
+  const projectFiles = useEditorStore((s) => s.projectFiles);
+  const missingFiles = isAuthored ? missingAttrFiles(exercise.attrs, projectFiles) : [];
+  const platform = exercise.attrs?.platform ?? "";
+
   const handleRemove = () => {
     if (
       !window.confirm(
         inDocument
-          ? `Remove exercise "${exercise.ref}" from the project? It will also be taken out of every place the document uses it.`
-          : `Remove exercise "${exercise.ref}" from the project?`,
+          ? `Remove ${noun} "${exercise.ref}" from the project? It will also be taken out of every place the document uses it.`
+          : `Remove ${noun} "${exercise.ref}" from the project?`,
       )
     ) {
       return;
@@ -112,12 +134,14 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, readOnly }: ExerciseS
   const actions: SettingsAction[] = readOnly
     ? []
     : [
-      ...(canDuplicate
+      // An interactive's copy gets copies of its files, which its scripts
+      // follow (see `copyInteractive`).
+      ...(canDuplicateExercise(exercise, projectFiles, duplicateSupport)
         ? [
           {
             label: "Duplicate…",
             onClick: () => startDuplicate({ kind: "exercise", ref: exercise.ref }),
-            title: "Make a copy of this exercise with a new title and ID",
+            title: `Make a copy of this ${noun} with a new title and ID`,
           },
         ]
         : []),
@@ -132,18 +156,25 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, readOnly }: ExerciseS
           value={exercise.title ?? ""}
           onCommit={commitTitle}
           disabled={readOnly}
-          placeholder="My exercise"
+          placeholder={noun === "interactive" ? "My interactive" : "My exercise"}
         />
-        <SettingsNote>
-          Printed wherever the exercise is placed. To leave it off one placement, add{" "}
-          <code>title="no"</code> to that placement's embed code; <code>title="…"</code> gives it
-          a different title there.
-        </SettingsNote>
+        {isAuthored ? (
+          <SettingsNote>Only shown in the editor, not in the document.</SettingsNote>
+        ) : (
+          <SettingsNote>
+            {isDoenet
+              ? "Printed where it is placed as an exercise or a project, not where it is placed on its own."
+              : "Printed wherever the exercise is placed."}{" "}
+            To leave it off one placement, add{" "}
+            <code>title="no"</code> to that placement's embed code; <code>title="…"</code> gives it
+            a different title there.
+          </SettingsNote>
+        )}
       </SettingsField>
       <SettingsField label="ID" htmlFor="exercise-settings-ref">
         <CommitField
           id="exercise-settings-ref"
-          placeholder="my-exercise"
+          placeholder={noun === "interactive" ? "my-interactive" : "my-exercise"}
           value={exercise.ref}
           onCommit={commitRef}
           disabled={readOnly}
@@ -187,13 +218,107 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, readOnly }: ExerciseS
           </SettingsField>
         </>
       )}
+      {isAuthored && (
+        <>
+          <SettingsField label="Platform" htmlFor="interactive-settings-platform">
+            <div className="flex items-start gap-2">
+              <select
+                id="interactive-settings-platform"
+                className={clsx(FIELD_CONTROL_CLASSES, "max-w-[180px]")}
+                value={platform}
+                onChange={(e) => void commitAttr("platform")(e.target.value)}
+                disabled={readOnly}
+              >
+                {INTERACTIVE_PLATFORMS.map((p) => (
+                  <option key={p} value={p}>
+                    {INTERACTIVE_PLATFORM_LABELS[p]}
+                  </option>
+                ))}
+                {!(INTERACTIVE_PLATFORMS as readonly string[]).includes(platform) && (
+                  <option value={platform}>{platform || "(none)"}</option>
+                )}
+              </select>
+              {platform === "d3" && (
+                <div className="w-[90px]">
+                  <CommitField
+                    id="interactive-settings-version"
+                    placeholder="version"
+                    value={exercise.attrs?.version ?? ""}
+                    onCommit={commitAttr("version")}
+                    disabled={readOnly}
+                    mono
+                  />
+                </div>
+              )}
+            </div>
+            <SettingsNote>
+              The library your scripts use, which PreTeXt loads for you. Pick JavaScript if they
+              need none.{platform === "d3" ? " The box beside it is the D3 version." : ""}
+            </SettingsNote>
+          </SettingsField>
+          <SettingsField label="Aspect" htmlFor="interactive-settings-aspect">
+            <div className="max-w-[120px]">
+              <CommitField
+                id="interactive-settings-aspect"
+                placeholder="1:1"
+                value={exercise.attrs?.aspect ?? ""}
+                onCommit={commitAttr("aspect")}
+                disabled={readOnly}
+                mono
+              />
+            </div>
+            <SettingsNote>Its shape, as width:height.</SettingsNote>
+          </SettingsField>
+          <SettingsField label="Scripts" htmlFor="interactive-settings-source">
+            <CommitField
+              id="interactive-settings-source"
+              placeholder={`${exercise.ref}/main.js`}
+              value={exercise.attrs?.source ?? ""}
+              onCommit={commitAttr("source")}
+              disabled={readOnly}
+              mono
+            />
+            <SettingsNote>
+              Files or web addresses, run in this order. Scripts you add below are listed here for
+              you.
+            </SettingsNote>
+          </SettingsField>
+          <SettingsField label="Stylesheets" htmlFor="interactive-settings-css">
+            <CommitField
+              id="interactive-settings-css"
+              placeholder={`${exercise.ref}/style.css`}
+              value={exercise.attrs?.css ?? ""}
+              onCommit={commitAttr("css")}
+              disabled={readOnly}
+              mono
+            />
+          </SettingsField>
+          {missingFiles.length > 0 && (
+            <SettingsNote tone="warning">
+              Missing from the project: {missingFiles.join(", ")}. Add {missingFiles.length > 1 ? "them" : "it"} below,
+              or fix the name above.
+            </SettingsNote>
+          )}
+          <SettingsField label="Files">
+            <InteractiveFiles interactiveRef={exercise.ref} actions={readOnly ? undefined : fileActions} />
+          </SettingsField>
+        </>
+      )}
       <EmbedCode
-        codeFor={(format) => exerciseEmbedCode(exercise.ref, format, isDoenet ? placementTag : "exercise")}
+        codeFor={(format) =>
+          exerciseEmbedCode(exercise.ref, format, isAuthored ? "interactive" : isDoenet ? placementTag : "exercise")
+        }
         defaultFormat={embedFormat}
       />
+      {isAuthored && (
+        <SettingsNote>
+          To make it narrower, add <code>width="60%"</code> to the embed code. Use it in only one
+          place in the document.
+        </SettingsNote>
+      )}
       {!inDocument && (
         <SettingsNote tone="warning">
-          This exercise isn't used in the document yet. Paste its embed code
+          This {noun} isn't used in the document yet. Paste its embed code
           where it should appear.
         </SettingsNote>
       )}
