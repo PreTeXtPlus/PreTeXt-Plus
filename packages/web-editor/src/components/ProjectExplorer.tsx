@@ -29,8 +29,8 @@ const EXPLORER_VIEWS: {
   { view: "toc", label: "Table of contents", icon: TocIcon },
   { view: "assets", label: "Images", icon: AssetsIcon },
   { view: "exercises", label: "Exercises", icon: ExercisesIcon },
-  { view: "snippets", label: "Snippets", icon: SnippetsIcon },
   { view: "interactives", label: "Interactives", icon: InteractivesIcon },
+  { view: "snippets", label: "Snippets", icon: SnippetsIcon },
   { view: "find", label: "Find in project", icon: FindIcon },
 ];
 
@@ -55,8 +55,8 @@ export interface ProjectExplorerProps {
 
 /**
  * The left sidebar: an always-visible icon rail and, beside it, the panel for
- * the selected view (Table of contents, Images, Exercises, Snippets,
- * Interactives, Find). Clicking
+ * the selected view (Table of contents, Images, Exercises, Interactives,
+ * Snippets, Find). Clicking
  * the open view's icon collapses the panel, leaving just the rail. Views read
  * their data from the editor store.
  */
