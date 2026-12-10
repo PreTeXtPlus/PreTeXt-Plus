@@ -158,7 +158,7 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
           placeholder={noun === "interactive" ? "My interactive" : "My exercise"}
         />
         {isAuthored ? (
-          <SettingsNote>A name for the editor's lists. It is not printed in the document.</SettingsNote>
+          <SettingsNote>Only shown in the editor, not in the document.</SettingsNote>
         ) : (
           <SettingsNote>
             {isDoenet
@@ -251,8 +251,8 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
               )}
             </div>
             <SettingsNote>
-              What runs it, as PreTeXt's <code>platform</code>. PreTeXt loads the library for
-              JSXGraph, D3, GeoGebra and Sage{platform === "d3" ? "; for D3, the version beside it" : ""}.
+              The library your scripts use, which PreTeXt loads for you. Pick JavaScript if they
+              need none.{platform === "d3" ? " The box beside it is the D3 version." : ""}
             </SettingsNote>
           </SettingsField>
           <SettingsField label="Aspect" htmlFor="interactive-settings-aspect">
@@ -266,10 +266,7 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
                 mono
               />
             </div>
-            <SettingsNote>
-              Width to height of the whole interactive, which its slates share out. Its width in
-              the page is set where it is placed.
-            </SettingsNote>
+            <SettingsNote>Its shape, as width:height.</SettingsNote>
           </SettingsField>
           <SettingsField label="Scripts" htmlFor="interactive-settings-source">
             <CommitField
@@ -281,8 +278,8 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
               mono
             />
             <SettingsNote>
-              Loaded in this order, as PreTeXt's <code>source</code>: files by their path, and web
-              addresses. A script added below is put at the end.
+              Files or web addresses, run in this order. Scripts you add below are listed here for
+              you.
             </SettingsNote>
           </SettingsField>
           <SettingsField label="Stylesheets" htmlFor="interactive-settings-css">
@@ -297,7 +294,8 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
           </SettingsField>
           {missingFiles.length > 0 && (
             <SettingsNote tone="warning">
-              Not in the project: {missingFiles.join(", ")}.
+              Missing from the project: {missingFiles.join(", ")}. Add {missingFiles.length > 1 ? "them" : "it"} below,
+              or fix the name above.
             </SettingsNote>
           )}
           <SettingsField label="Files">
@@ -313,8 +311,8 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
       />
       {isAuthored && (
         <SettingsNote>
-          To set its width, add <code>width="60%"</code> to the embed code. Place it once: its
-          scripts find their slates by id, and a second copy would have the same ids.
+          To make it narrower, add <code>width="60%"</code> to the embed code. Use it in only one
+          place in the document.
         </SettingsNote>
       )}
       {!inDocument && (

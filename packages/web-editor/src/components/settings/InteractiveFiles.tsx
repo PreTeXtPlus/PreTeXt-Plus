@@ -71,7 +71,7 @@ const InteractiveFiles = ({
       return;
     }
     if (!isTextFilePath(name)) {
-      setError("A new file here is text: give it an ending such as .js, .css or .json. Upload any other kind.");
+      setError("Give it an ending like .js, .css or .json. To add an image or other file, upload it.");
       return;
     }
     void run(async () => {

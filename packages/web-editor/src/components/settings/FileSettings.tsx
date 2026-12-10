@@ -53,8 +53,7 @@ const FileSettings = ({ file, actions }: FileSettingsProps) => {
           mono
         />
         <SettingsNote>
-          In the document's external directory it is <code>{file.path}</code>, which is how an
-          interactive's <code>source</code> or <code>css</code> names it.
+          Refer to it as <code>{file.path}</code> in an interactive's Scripts or Stylesheets.
         </SettingsNote>
       </SettingsField>
       {owner && (

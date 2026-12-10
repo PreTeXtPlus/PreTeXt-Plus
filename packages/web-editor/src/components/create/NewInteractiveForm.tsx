@@ -85,7 +85,7 @@ const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChan
     e.target.value = "";
     if (!file) return;
     if (file.size > MAX_SCRIPT_BYTES) {
-      setError(`${file.name} is larger than ${MAX_SCRIPT_BYTES / 1024} KB. Load a library that size from a URL instead (Libraries, in the interactive's settings).`);
+      setError(`${file.name} is larger than ${MAX_SCRIPT_BYTES / 1024} KB. For a large library, add its web address under Scripts in the interactive's settings instead.`);
       return;
     }
     const source = normalizeLineEndings(await file.text());
@@ -157,13 +157,13 @@ const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChan
           disabled={isCreating}
           data-testid="new-interactive-type"
         >
-          <option value="pretext">PreTeXt interactive (with scripts)</option>
+          <option value="pretext">JavaScript interactive</option>
           <option value="doenetml">Doenet activity</option>
         </select>
         <SettingsNote>
           {isAuthored
-            ? "You write the inside of a PreTeXt <interactive>: its slates, their layout and instructions. Its scripts and stylesheets are files kept with it."
-            : "Written in DoenetML, in Doenet's editor. It can be placed on its own, or as an exercise or a project."}
+            ? "Your own JavaScript, or a library like JSXGraph or D3. You can add more files later."
+            : "Written in DoenetML, in Doenet's editor."}
         </SettingsNote>
       </SettingsField>
       <SettingsField label="Title" htmlFor={`${fieldId}-title`}>

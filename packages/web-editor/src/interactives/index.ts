@@ -91,7 +91,9 @@ export interface InteractiveTemplate {
    * The draft for an interactive named `ref`. The slate ids and the file paths
    * are made from the ref, so they are unique in the document from the start;
    * they are the author's from then on, and a later rename of the interactive
-   * does not touch the ids.
+   * does not touch the ids. A template's slate has no `aspect` of its own, so
+   * it takes the interactive's: the Aspect setting, or a placement's, reshapes
+   * it rather than leaving a slate that overflows its frame.
    */
   build: (ref: string) => InteractiveDraft;
 }
@@ -144,16 +146,24 @@ const D3_SCRIPT = (slateId: string): string => `// PreTeXt loads D3 for this int
 // The drawing goes in the slate of the interactive's PreTeXt, found by its id.
 const box = document.getElementById("${slateId}");
 const { width, height } = box.getBoundingClientRect();
-const svg = d3.select(box).append("svg").attr("width", width).attr("height", height);
+// display: block keeps the drawing exactly the slate's size (no gap below it).
+const svg = d3.select(box).append("svg")
+  .attr("width", width)
+  .attr("height", height)
+  .style("display", "block");
 
-const points = d3.range(12).map(() => ({ x: Math.random() * width, y: Math.random() * height }));
+const r = 10;
+const points = d3.range(12).map(() => ({
+  x: r + Math.random() * (width - 2 * r),
+  y: r + Math.random() * (height - 2 * r),
+}));
 
 svg.selectAll("circle")
   .data(points)
   .join("circle")
   .attr("cx", (d) => d.x)
   .attr("cy", (d) => d.y)
-  .attr("r", 10)
+  .attr("r", r)
   .attr("fill", "#1d4ed8")
   .call(d3.drag().on("drag", function (event, d) {
     d.x = event.x;
@@ -171,7 +181,7 @@ export function canvasInteractiveDraft(ref: string, script?: string): Interactiv
   return {
     attrs: { platform: "javascript", aspect: "2:1", source: `${interactiveFolder(ref)}main.js` },
     source: lines(
-      `<slate xml:id="${slate}" surface="canvas" aspect="2:1"/>`,
+      `<slate xml:id="${slate}" surface="canvas"/>`,
       "<instructions>",
       "  <p>Click anywhere to move the point.</p>",
       "</instructions>",
@@ -184,19 +194,19 @@ export const INTERACTIVE_TEMPLATES: readonly InteractiveTemplate[] = [
   {
     id: "canvas",
     label: "Canvas",
-    description: "Plain JavaScript drawing on an HTML canvas.",
+    description: "Draw with plain JavaScript.",
     build: (ref) => canvasInteractiveDraft(ref),
   },
   {
     id: "jsxgraph",
     label: "JSXGraph",
-    description: "A JSXGraph board. PreTeXt loads the library.",
+    description: "Graphs and sliders with JSXGraph.",
     build: (ref) => {
       const slate = `${ref}-board`;
       return {
         attrs: { platform: "jsxgraph", aspect: "1:1", source: `${interactiveFolder(ref)}main.js` },
         source: lines(
-          `<slate xml:id="${slate}" surface="jsxboard" aspect="1:1"/>`,
+          `<slate xml:id="${slate}" surface="jsxboard"/>`,
           "<instructions>",
           "  <p>Drag the slider to change the parabola.</p>",
           "</instructions>",
@@ -208,13 +218,13 @@ export const INTERACTIVE_TEMPLATES: readonly InteractiveTemplate[] = [
   {
     id: "d3",
     label: "D3",
-    description: "A D3 drawing. PreTeXt loads the library.",
+    description: "Drawings and charts with D3.",
     build: (ref) => {
       const slate = `${ref}-chart`;
       return {
         attrs: { platform: "d3", version: "7", aspect: "2:1", source: `${interactiveFolder(ref)}main.js` },
         source: lines(
-          `<slate xml:id="${slate}" surface="div" aspect="2:1"/>`,
+          `<slate xml:id="${slate}" surface="div"/>`,
           "<instructions>",
           "  <p>Drag the circles.</p>",
           "</instructions>",
@@ -226,10 +236,10 @@ export const INTERACTIVE_TEMPLATES: readonly InteractiveTemplate[] = [
   {
     id: "blank",
     label: "Blank",
-    description: "One empty slate and an empty script, to build on.",
+    description: "An empty script, to start from scratch.",
     build: (ref) => ({
       attrs: { platform: "javascript", aspect: "2:1", source: `${interactiveFolder(ref)}main.js` },
-      source: `<slate xml:id="${ref}-slate" surface="div" aspect="2:1"/>`,
+      source: `<slate xml:id="${ref}-slate" surface="div"/>`,
       files: [{ name: "main.js", source: BLANK_SCRIPT }],
     }),
   },

@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { buildExerciseGroupView, type ExerciseRow, type ExerciseRowGroup } from "../../exerciseView";
 import { useEditorStore } from "../../store/hooks";
 import { fileName, filesOfInteractive, isAuthoredInteractive, isInteractive } from "../../interactives";
+import { InteractivesIcon } from "../icons";
 
 export interface ExerciseListProps {
   /** Offer "Add one" when empty, which opens the new-exercise form in the editor pane. */
@@ -82,13 +83,13 @@ const ExerciseList = ({ canCreate, group = "exercises" }: ExerciseListProps) => 
                   <span
                     className={clsx(
                       "inline-flex items-center justify-center w-[30px] h-[30px] cursor-pointer text-[0.85rem] rounded bg-[#eef2f7] text-slate-400",
-                      isInteractive(row.exercise) && "text-[0.62rem] font-bold",
+                      isInteractive(row.exercise) && "text-[0.62rem] font-bold [&>svg]:w-5 [&>svg]:h-5",
                       isUnlinked && "bg-amber-100 text-amber-700",
                     )}
                     onClick={() => openExerciseRow(row)}
                     aria-hidden="true"
                   >
-                    {isUnlinked ? "⚠" : isAuthoredInteractive(row.exercise) ? "</>" : isInteractive(row.exercise) ? "DN" : "?"}
+                    {isUnlinked ? "⚠" : isAuthoredInteractive(row.exercise) ? <InteractivesIcon /> : isInteractive(row.exercise) ? "DN" : "?"}
                   </span>
                   <button
                     type="button"
