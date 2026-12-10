@@ -49,7 +49,7 @@ const MAX_SCRIPT_BYTES = 512 * 1024;
 const titleFromFilename = (name: string): string =>
   name.replace(/\.(min\.)?(m?js)$/i, "").replace(/[-_.]+/g, " ").trim();
 
-/** What the Type picker offers: an interactive written as PreTeXt, or a Doenet activity. */
+/** What the Type picker offers: a Doenet activity (the default), or an interactive written as PreTeXt. */
 type NewInteractiveType = "pretext" | "doenetml";
 
 /**
@@ -65,7 +65,7 @@ const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChan
   const [title, setTitle] = useState("");
   const [editedRef, setEditedRef] = useState<string | null>(null);
   const ref = editedRef ?? (title.trim() ? uniqueRef(slugifyTitle(title) || "interactive", takenRefs) : "");
-  const [type, setType] = useState<NewInteractiveType>("pretext");
+  const [type, setType] = useState<NewInteractiveType>("doenetml");
   const isAuthored = type === "pretext";
   const [templateId, setTemplateId] = useState(INTERACTIVE_TEMPLATES[0].id);
   const [upload, setUpload] = useState<{ name: string; source: string } | null>(null);
@@ -157,8 +157,8 @@ const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChan
           disabled={isCreating}
           data-testid="new-interactive-type"
         >
-          <option value="pretext">JavaScript interactive</option>
           <option value="doenetml">Doenet activity</option>
+          <option value="pretext">JavaScript interactive</option>
         </select>
         <SettingsNote>
           {isAuthored
