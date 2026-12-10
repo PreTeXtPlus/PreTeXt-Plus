@@ -16,6 +16,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./preview-worker": "./src/previewWorker.ts",
+    "./preview-guard": "./src/components/previewGuard.ts",
     "./prefigure-worker": "./src/prefigureWorker.ts",
     "./prefigure-braille": "./src/prefigureBraille.ts",
     "./tikz-worker": "./src/tikzWorker.ts"

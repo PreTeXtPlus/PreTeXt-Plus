@@ -377,7 +377,7 @@ class ProjectsController < ApplicationController
       request.body = URI.encode_www_form(post_params)
       http.request(request)
     end
-    render html: response.body.html_safe, status: response.code
+    render html: guard_preview_page(response.body).html_safe, status: response.code
   rescue Net::OpenTimeout, Net::ReadTimeout => e
     Rails.logger.error("[preview] #{e.class}: #{e.message}")
     render plain: "The preview took too long. Please try again.", status: :gateway_timeout
@@ -537,6 +537,35 @@ class ProjectsController < ApplicationController
   end
 
   private
+    # The page the build server made, with the live preview's guard as the first thing
+    # in its <head>.
+    #
+    # This page renders on this origin, inside the editor's preview frame, so a script
+    # running in it has the viewer's session in reach -- and the source is not always
+    # the viewer's own (a collaborator's, a copied project's, one an admin was asked to
+    # look at). PreTeXt escapes an author's markup, but not the addresses they write,
+    # and `javascript:` is an address: MathJax's \href{javascript:...} makes a formula
+    # that runs it when clicked. The editor writes a guard against exactly that into
+    # the previews it renders in the browser; this is the same script
+    # (packages/web-editor/src/components/previewGuard.ts, built as preview_guard.js)
+    # for the preview it cannot render itself.
+    #
+    # A plain blocking <script>, not a module and not deferred: it has to run before
+    # the page configures MathJax. Not a sandbox, which is the one-header answer:
+    # that makes the page's origin opaque, and PreTeXt's own scripts then throw on
+    # localStorage.
+    def guard_preview_page(html)
+      return html if html.blank?
+
+      guard = helpers.javascript_include_tag("preview_guard", "data-ptx-preview-guard": "")
+      if (head = html.match(/<head\b[^>]*>/i))
+        html.dup.insert(head.end(0), guard)
+      else
+        # No <head> to open: the parser starts one at the first script it meets. After
+        # a doctype, never before it -- that would put the page in quirks mode.
+        html.dup.insert(html[/\A\s*<!doctype[^>]*>/i].to_s.length, guard)
+      end
+    end
 
     # Copies and downloads read the project's rows, which for a collaborative
     # project follow the live document only as closely as the last projection.
