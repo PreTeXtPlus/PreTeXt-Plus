@@ -288,7 +288,6 @@ Not done:
   sample article uses, so it should build; nobody has watched it.
 - **One placement.** A second placement repeats the slate ids, and an `instance` renames
   them where the script cannot follow. The placement lint will still offer `instance`.
-- **Duplicate** is not offered for an interactive, for the same reason.
 - **HTML files** (`@iframe="local.html"`) are not served as pages: everything here is on
   the app's origin. They need the `pub`-style origin or a sandboxed frame first.
 - **An uploaded file in the preview** (a `.ggb`) is fetched from the server by the

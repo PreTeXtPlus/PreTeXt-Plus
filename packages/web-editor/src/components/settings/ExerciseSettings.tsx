@@ -17,6 +17,7 @@ import {
 } from "../../interactives";
 import InteractiveFiles, { type FileActions } from "./InteractiveFiles";
 import { buildProjectExerciseView } from "../../exerciseView";
+import { canDuplicateExercise } from "../../duplicate";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import {
@@ -80,7 +81,7 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
   );
   const takenRefs = useTakenRefs();
   const removeExercise = useEditorStore((s) => s.removeExercise);
-  const canDuplicate = useEditorStore((s) => s.duplicateSupport.exercise);
+  const duplicateSupport = useEditorStore((s) => s.duplicateSupport);
   const startDuplicate = useEditorStore((s) => s.startDuplicate);
   const removeExerciseRefFromDocument = useEditorStore((s) => s.removeExerciseRefFromDocument);
 
@@ -133,9 +134,9 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
   const actions: SettingsAction[] = readOnly
     ? []
     : [
-      // An interactive's copy would need its files copied and its slate ids
-      // renamed, which its scripts name too; not offered.
-      ...(canDuplicate && !isAuthored
+      // An interactive's copy gets copies of its files, which its scripts
+      // follow (see `copyInteractive`).
+      ...(canDuplicateExercise(exercise, projectFiles, duplicateSupport)
         ? [
           {
             label: "Duplicate…",

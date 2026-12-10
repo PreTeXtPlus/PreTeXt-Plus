@@ -36,7 +36,7 @@ import FullSourceModal from "./FullSourceModal";
 import { DialogHostContext } from "./dialogHost";
 import NewItemPane from "./create/NewItemPane";
 import type { DuplicateFields } from "./create/DuplicateForm";
-import { NO_DUPLICATE_SUPPORT, type DuplicateSupport } from "../duplicate";
+import { NO_DUPLICATE_SUPPORT, copyInteractive, type DuplicateSupport } from "../duplicate";
 import EditorTargetBar from "./EditorTargetBar";
 import EditorTabs, { type EditorTab } from "./EditorTabs";
 import AssetPreview from "./AssetPreview";
@@ -122,6 +122,7 @@ import {
   attrsLoadingFile,
   attrsWithFileMoved,
   fileLanguage,
+  fileName,
   fileOwnerRef,
   filesOfInteractive,
   interactiveFolder,
@@ -2021,6 +2022,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       fileAsset: !!(props.onAssetUpload && props.onAssetFetchUrl && props.onAssetUpdate),
       authoredAsset: !!(props.onCreateAuthored && props.onAssetUpdate),
       generatedAsset: !!(props.onCreateGenerated && props.onAssetUpdate),
+      uploadedFile: !!(props.onFileUpload && props.onAssetFetchUrl),
     };
 
   /**
@@ -2036,7 +2038,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
    */
   const handleDuplicate = async (
     request: CreateRequest & { kind: "duplicate" },
-    { ref, title, source }: DuplicateFields,
+    { ref, title, source, renamed }: DuplicateFields,
   ): Promise<void> => {
     const { of } = request;
     const state = storeApi.getState();
@@ -2089,16 +2091,42 @@ const EditorsInner = (props: EditorsInnerProps) => {
       const original = state.projectExercises?.find((e) => e.ref === of.ref);
       if (!original) throw missing();
       if (!props.onCreateExercise) throw unsupported();
+      // An interactive's copy has its own folder of files; its attributes, body
+      // and scripts name those, and the ids renamed in its body.
+      const interactive = isAuthoredInteractive(original)
+        ? copyInteractive(original, source, renamed, ref, state.projectFiles)
+        : null;
       // The exercise hook takes a whole record, so one request makes the copy.
       const created = await props.onCreateExercise({
+        ...(original.kind && { kind: original.kind }),
         ref,
         title,
-        source,
+        source: interactive?.source ?? source,
         ...(original.sourceFormat && { sourceFormat: original.sourceFormat }),
-        attrs: { ...(original.attrs ?? {}) },
+        attrs: interactive?.attrs ?? { ...(original.attrs ?? {}) },
       });
+      // Its files are made before it is opened, so its preview finds them. A
+      // file that cannot be copied is reported and the rest still are, as when
+      // an interactive is made from a template: the copy exists either way.
+      for (const file of interactive?.files ?? []) {
+        try {
+          if (file.source !== undefined) {
+            await createFile(file.path, file.source);
+          } else {
+            if (!props.onAssetFetchUrl || !file.original.url) throw unsupported();
+            const fetched = await props.onAssetFetchUrl(file.original.url);
+            await createFile(file.path, new File([fetched], fileName(file.path), { type: fetched.type }));
+          }
+        } catch (err) {
+          console.error(`Could not copy ${file.original.path} to ${file.path}`, err);
+        }
+      }
       handleExerciseAdded(created);
-      if (isCurrentRequest(request)) openExercise(created.ref);
+      if (isCurrentRequest(request)) {
+        openExercise(created.ref);
+        // As for a new interactive: its drawer is otherwise shut.
+        if (interactive) setSettingsDrawerOpen(true);
+      }
       return;
     }
 

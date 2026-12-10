@@ -11,7 +11,7 @@ import NewSnippetForm from "./NewSnippetForm";
 import NewAssetForm from "./NewAssetForm";
 import NewExerciseForm from "./NewExerciseForm";
 import NewInteractiveForm from "./NewInteractiveForm";
-import type { InteractiveTemplateFile } from "../../interactives";
+import { isInteractive, type InteractiveTemplateFile } from "../../interactives";
 import DuplicateForm, { type DuplicateFields } from "./DuplicateForm";
 
 export interface NewItemPaneProps {
@@ -50,7 +50,8 @@ const KIND_NAMES = {
   file: "file",
 } as const;
 
-const heading = (request: CreateRequest): string => {
+/** `interactive`: the request makes an interactive, or copies one. */
+const heading = (request: CreateRequest, interactive: boolean): string => {
   switch (request.kind) {
     case "division":
       return "New division";
@@ -67,7 +68,7 @@ const heading = (request: CreateRequest): string => {
           ? "Add missing image"
           : "New image";
     case "duplicate":
-      return `Duplicate ${KIND_NAMES[request.of.kind]}`;
+      return `Duplicate ${interactive ? "interactive" : KIND_NAMES[request.of.kind]}`;
   }
 };
 
@@ -92,6 +93,12 @@ const NewItemPane = ({
   onDuplicate,
 }: NewItemPaneProps) => {
   const creating = useEditorStore((s) => s.creating);
+  // The exercise pool holds interactives too; a copy of one is named as one.
+  const copiesInteractive = useEditorStore((s) => {
+    const request = s.creating;
+    if (request?.kind !== "duplicate" || request.of.kind !== "exercise") return false;
+    return isInteractive(s.projectExercises?.find((e) => e.ref === request.of.ref));
+  });
   const cancelCreate = useEditorStore((s) => s.cancelCreate);
   const editDraft = useEditorStore((s) => s.editDraft);
   const setEditDraft = useEditorStore((s) => s.setEditDraft);
@@ -281,13 +288,13 @@ const NewItemPane = ({
       <div className="flex items-center gap-2 h-9 px-2 shrink-0 bg-[#f5f6f8] border-b border-[#dde0e6] select-none">
         <KindIcon
           kind={creating.kind === "duplicate" ? creating.of.kind : creating.kind}
-          interactive={creating.kind === "exercise" && creating.interactive}
+          interactive={(creating.kind === "exercise" && creating.interactive) || copiesInteractive}
         />
         <span
           data-testid="new-item-heading"
           className="text-[0.85rem] font-semibold text-slate-800 whitespace-nowrap"
         >
-          {heading(creating)}
+          {heading(creating, copiesInteractive)}
         </span>
         {ref && (
           <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[0.7rem] font-mono text-slate-400">

@@ -531,8 +531,15 @@ are in `docs/interactives-plan.md`.
   rows beneath it (`ExerciseList`); Exercises lists exercises plus any interactive the
   document places under a wrapper tag. `ExerciseSettings` holds platform, aspect,
   scripts, stylesheets and `settings/InteractiveFiles.tsx`; a file's drawer is
-  `settings/FileSettings.tsx`. Both start closed except right after creation. Duplicate
-  is not offered for an authored interactive (its slate ids would repeat).
+  `settings/FileSettings.tsx`. Both start closed except right after creation or
+  duplication.
+- **Duplicate** (`copyInteractive` in `src/duplicate.ts`): the copy gets a copy of every
+  file in the original's folder, in its own folder (an upload re-fetched and re-uploaded,
+  as a file asset's is; `canDuplicateExercise` refuses one holding an upload when the
+  host can't). The ids `copySource` renames in the body (`dots-canvas` → `dots-canvas-2`)
+  are renamed in the copied files' text too, since a script finds its slate by id, and the
+  moved paths in the attributes, body and text (`renameInText`: whole names only). A file
+  outside the folder stays shared.
 - **Creating** (`create/NewInteractiveForm.tsx`, a `{ kind: "exercise", interactive: true }`
   request): a Doenet activity, or a PreTeXt interactive from `INTERACTIVE_TEMPLATES`
   (Canvas, JSXGraph and D3 on PreTeXt's own platforms, Blank) or a `.js` upload as the
