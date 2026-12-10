@@ -312,6 +312,47 @@ const baseOptions = {
 /** How many buffers' view states are remembered — see `bufferKey`. */
 const MAX_VIEW_STATES = 32;
 
+/** A `virtualWrapper` view zone as Monaco reads it: where it sits, how tall, and its node. */
+interface WrapperZone {
+  afterLineNumber: number;
+  heightInPx: number;
+  domNode: HTMLElement;
+  /** The lines it draws, its least height in rows. */
+  lineCount: number;
+}
+
+/**
+ * How tall a wrapper zone's text is at `editor`'s width now, in whole rows:
+ * measured on a hidden copy of its node, since where a long line wraps depends
+ * on where its words fall. While the editor is hidden (`display: none` under a
+ * creation form) nothing can be measured, so a zone is one row per line until
+ * the editor is laid out again (`resizeWrapperZones`).
+ */
+function wrapperZoneHeight(editor: any, monaco: any, node: HTMLElement, lineCount: number): number {
+  const lineHeight: number = editor.getOption(monaco.editor.EditorOption.fontInfo).lineHeight;
+  const host: HTMLElement | null = editor.getDomNode?.() ?? null;
+  const width: number = editor.getLayoutInfo().contentWidth;
+  let rows = lineCount;
+  if (host && width > 0) {
+    // Once drawn, the node carries the height, width and display Monaco gave
+    // it, which the copy must not keep.
+    const probe = node.cloneNode(true) as HTMLElement;
+    probe.removeAttribute("data-testid");
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.display = "block";
+    probe.style.top = "0";
+    probe.style.left = "0";
+    probe.style.width = `${width}px`;
+    probe.style.height = "auto";
+    host.appendChild(probe);
+    const measured = Math.round(probe.offsetHeight / lineHeight);
+    probe.remove();
+    if (measured > 0) rows = Math.max(lineCount, measured);
+  }
+  return rows * lineHeight;
+}
+
 /** See {@link CodeEditorProps.virtualWrapper}. */
 export interface VirtualWrapper {
   /** Lines drawn above the first line of the buffer. */
@@ -399,12 +440,16 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
   virtualWrapperRef.current = virtualWrapper;
   // The view zones currently drawing `virtualWrapper`, the wrapper they were
   // drawn for, and the closing zone's id and the object Monaco reads its anchor
-  // line from (see `syncVirtualWrapper`).
+  // line from (see `syncVirtualWrapper`). `zones` is every one of them, with the
+  // object Monaco reads its height from and its node, to measure again when the
+  // editor's width changes (see `resizeWrapperZones`).
   const wrapperZonesRef = useRef<{
     ids: string[];
     wrapper: VirtualWrapper | undefined;
-    closing: { id: string; zone: { afterLineNumber: number } } | null;
-  }>({ ids: [], wrapper: undefined, closing: null });
+    closing: { id: string; zone: WrapperZone } | null;
+    zones: { id: string; zone: WrapperZone }[];
+  }>({ ids: [], wrapper: undefined, closing: null, zones: [] });
+  const layoutListenerRef = useRef<{ dispose: () => void } | null>(null);
   // Per-format Monaco language extensions (completions, diagnostics, syntax),
   // torn down and re-registered whenever the source format changes.
   const languageExtensionsRef = useRef<{ dispose: () => void } | null>(null);
@@ -650,6 +695,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
   useEffect(() => {
     return () => {
       contentListenerRef.current?.dispose?.();
+      layoutListenerRef.current?.dispose?.();
       languageExtensionsRef.current?.dispose?.();
       mouseListenerRef.current?.dispose?.();
       pasteListenerRef.current?.();
@@ -702,6 +748,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
     }
 
     const fontInfo = editor.getOption(monaco.editor.EditorOption.fontInfo);
+    const { verticalScrollbarWidth } = editor.getLayoutInfo();
     const makeNode = (lines: string[]) => {
       const node = document.createElement("div");
       node.className =
@@ -711,7 +758,14 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
       node.style.fontFamily = fontInfo.fontFamily;
       node.style.fontSize = `${fontInfo.fontSize}px`;
       node.style.lineHeight = `${fontInfo.lineHeight}px`;
-      node.style.whiteSpace = "pre";
+      // A line longer than the editor is wide wraps, as the buffer's own lines
+      // do (`wordWrap`), rather than running off the right edge where nothing
+      // scrolls to it. Monaco wraps the buffer short of the vertical scrollbar
+      // (and 2px for the cursor); the padding wraps these at the same place.
+      node.style.whiteSpace = "pre-wrap";
+      node.style.overflowWrap = "anywhere";
+      node.style.boxSizing = "border-box";
+      node.style.paddingRight = `${verticalScrollbarWidth + 2}px`;
       for (const line of lines) {
         const row = document.createElement("div");
         row.className = "pretext-plus-editor__locked-line-text";
@@ -724,23 +778,44 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
     editor.changeViewZones((accessor: any) => {
       for (const id of zones.ids) accessor.removeZone(id);
       zones.ids = [];
+      zones.zones = [];
       zones.closing = null;
       if (!wrapper) return;
       const add = (afterLineNumber: number, lines: string[]) => {
         if (lines.length === 0) return null;
-        const zone = {
+        const domNode = makeNode(lines);
+        const zone: WrapperZone = {
           afterLineNumber,
-          heightInLines: lines.length,
-          domNode: makeNode(lines),
+          heightInPx: wrapperZoneHeight(editor, monaco, domNode, lines.length),
+          domNode,
+          lineCount: lines.length,
         };
         const id: string = accessor.addZone(zone);
         zones.ids.push(id);
+        zones.zones.push({ id, zone });
         return { id, zone };
       };
       add(0, wrapper.before);
       zones.closing = add(lineCount, wrapper.after);
     });
     zones.wrapper = wrapper;
+  };
+
+  /** Measure every wrapper zone again after the editor's width changes, as its lines may wrap differently. */
+  const resizeWrapperZones = () => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    if (!editor || !monaco || typeof editor.changeViewZones !== "function") return;
+    const resized = wrapperZonesRef.current.zones.filter(({ zone }) => {
+      const height = wrapperZoneHeight(editor, monaco, zone.domNode, zone.lineCount);
+      if (height === zone.heightInPx) return false;
+      zone.heightInPx = height;
+      return true;
+    });
+    if (resized.length === 0) return;
+    editor.changeViewZones((accessor: any) => {
+      for (const { id } of resized) accessor.layoutZone(id);
+    });
   };
 
   /**
@@ -937,6 +1012,13 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
       syncVirtualWrapper();
     });
     updateUndoRedoState();
+
+    // A wrapper line wraps at the editor's width, so its zone is measured again
+    // whenever the editor is laid out (a dragged divider, a resized window, the
+    // editor shown again after a creation form): only a zone whose height
+    // changed is laid out again.
+    layoutListenerRef.current?.dispose?.();
+    layoutListenerRef.current = editor.onDidLayoutChange(() => resizeWrapperZones());
 
     // Paste-and-convert: LaTeX or Markdown pasted into a PreTeXt division
     // arrives as PreTeXt. The listener's placement and phase are both subtle

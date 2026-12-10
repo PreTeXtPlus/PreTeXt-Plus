@@ -27,10 +27,10 @@ const EXPLORER_VIEWS: {
   icon: () => ReactNode;
 }[] = [
   { view: "toc", label: "Table of contents", icon: TocIcon },
-  { view: "snippets", label: "Snippets", icon: SnippetsIcon },
-  { view: "exercises", label: "Exercises", icon: ExercisesIcon },
-  { view: "interactives", label: "Interactives", icon: InteractivesIcon },
   { view: "assets", label: "Images", icon: AssetsIcon },
+  { view: "exercises", label: "Exercises", icon: ExercisesIcon },
+  { view: "snippets", label: "Snippets", icon: SnippetsIcon },
+  { view: "interactives", label: "Interactives", icon: InteractivesIcon },
   { view: "find", label: "Find in project", icon: FindIcon },
 ];
 
@@ -55,7 +55,8 @@ export interface ProjectExplorerProps {
 
 /**
  * The left sidebar: an always-visible icon rail and, beside it, the panel for
- * the selected view (Table of Contents, Snippets, Exercises, Interactives, Assets, Find). Clicking
+ * the selected view (Table of contents, Images, Exercises, Snippets,
+ * Interactives, Find). Clicking
  * the open view's icon collapses the panel, leaving just the rail. Views read
  * their data from the editor store.
  */
