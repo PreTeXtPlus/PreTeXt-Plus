@@ -1,0 +1,47 @@
+# Institutions with paying PreTeXt.Plus subscribers, shown in the home page
+# logo carousel (see app/models/institution.rb). Logo files live in
+# app/assets/images/institutions/. Each source comment names the Wikimedia file
+# the logo came from.
+#
+# Logos still to source: gonzaga.edu, unco.edu, franklincollege.edu, wou.edu,
+# flcc.edu, salemstate.edu, slu.edu, lagcc.cuny.edu, emory.edu, vcu.edu,
+# und.edu, fsu.edu, cod.edu, biola.edu, gvsu.edu, flinthill.org,
+# sheffield.ac.uk, umich.edu, uwi.edu, wcu.edu, franciscan.edu, fandm.edu,
+# ohio.edu, marshall.edu, smcm.edu, svsu.edu
+
+- domain: alaska.edu
+  name: University of Alaska System
+  url: https://www.alaska.edu
+  logo: alaska.edu.svg # File:University of Alaska system logo.svg
+- domain: colum.edu
+  name: Columbia College Chicago
+  url: https://www.colum.edu
+  logo: colum.edu.png # File:Columbia College Chicago logo (2016).png
+- domain: tamu.edu
+  name: Texas A&M University
+  url: https://www.tamu.edu
+  logo: tamu.edu.svg # File:Texas A&M University wordmark.svg
+- domain: worcester.edu
+  name: Worcester State University
+  url: https://www.worcester.edu
+  logo: worcester.edu.png # File:Worcester state univ wordmark.png
+- domain: southalabama.edu
+  name: University of South Alabama
+  url: https://www.southalabama.edu
+  logo: southalabama.edu.svg # File:University of South Alabama wordmark.svg
+- domain: hamilton.edu
+  name: Hamilton College
+  url: https://www.hamilton.edu
+  logo: hamilton.edu.svg # File:Hamilton College logo.svg
+- domain: gatech.edu
+  name: Georgia Institute of Technology
+  url: https://www.gatech.edu
+  logo: gatech.edu.svg # File:Georgia Tech logo 2021.svg
+- domain: montevallo.edu
+  name: University of Montevallo
+  url: https://www.montevallo.edu
+  logo: montevallo.edu.svg # File:University of Montevallo logo.svg
+- domain: temple.edu
+  name: Temple University
+  url: https://www.temple.edu
+  logo: temple.edu.svg # File:Temple University logo.svg

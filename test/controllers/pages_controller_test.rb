@@ -75,4 +75,26 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     get root_path
     assert_select "#homepage-banners", false
   end
+
+  test "home shows the .edu domain count callout" do
+    User.stub(:cached_confirmed_edu_domain_count, 42) do
+      get root_path
+    end
+    assert_select "#edu-domain-callout", text: /Serving faculty from\s+over 42\s+colleges and universities, including sustaining subscribers/
+  end
+
+  test "home omits the number from the callout when the count is zero" do
+    User.stub(:cached_confirmed_edu_domain_count, 0) do
+      get root_path
+    end
+    assert_select "#edu-domain-callout", text: /Serving faculty from\s+colleges and universities/
+  end
+
+  test "home renders each institution logo once in the visible carousel group" do
+    get root_path
+    institutions = Institution.all
+    skip "no institution logos present" if institutions.empty?
+    assert_select "#institutions .marquee-group:not([aria-hidden]) img", count: institutions.sum { |i| i.logo_dark ? 2 : 1 }
+    assert_select "#institutions .marquee-group[aria-hidden=true] a[tabindex='-1']", count: institutions.size
+  end
 end
