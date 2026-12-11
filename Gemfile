@@ -87,7 +87,7 @@ gem "stripe", "~> 21.1"
 
 gem "postmark-rails", "~> 0.22"
 
-gem "pay", "~> 13.4"
+gem "pay", "~> 13.8"
 
 gem "commonmarker", "~> 3.0"
 
