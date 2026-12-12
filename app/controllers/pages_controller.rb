@@ -8,8 +8,8 @@ class PagesController < ApplicationController
     @subscription_types = SubscriptionType.order(:order)
     @homepage_announcement = Announcement.homepage_banner
     @next_workshop = Workshop.next_upcoming
-    # Dev databases have few .edu users; mock a realistic figure for layout work.
-    @edu_domain_count = Rails.env.development? ? 9000 : User.cached_confirmed_edu_domain_count
+    # Dev databases have few .edu users; mock a number for layout work.
+    @edu_domain_count = (Rails.env.development? && User.cached_confirmed_edu_domain_count==0) ? 9000 : User.cached_confirmed_edu_domain_count
     @institutions = Institution.all
     render layout: false
   end
