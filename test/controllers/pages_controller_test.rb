@@ -97,4 +97,18 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     assert_select "#institutions .marquee-group:not([aria-hidden]) img", count: institutions.sum { |i| i.logo_dark ? 2 : 1 }
     assert_select "#institutions .marquee-group[aria-hidden=true] a[tabindex='-1']", count: institutions.size
   end
+
+  test "tabs use the simple favicon and shortcuts use the detailed icon" do
+    [ root_path, new_user_session_path ].each do |path|
+      get path
+      assert_select "link[rel=icon]", count: 2
+      assert_select "link[rel=icon][href^='/favicon.']", count: 2
+      assert_select "link[rel='apple-touch-icon'][href='/icon.png']"
+      assert_select "link[rel=manifest][href='/manifest.json']"
+    end
+
+    get pwa_manifest_path(format: :json)
+    assert_response :success
+    assert_equal [ "/icon.png", "/icon.svg" ], response.parsed_body["icons"].pluck("src")
+  end
 end
