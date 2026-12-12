@@ -80,7 +80,7 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     User.stub(:cached_confirmed_edu_domain_count, 42) do
       get root_path
     end
-    assert_select "#edu-domain-callout", text: /Serving faculty from\s+over 42\s+colleges and universities, including sustaining subscribers/
+    assert_select "#edu-domain-callout", text: /Serving faculty from\s+over 42\s+colleges and universities, including institutional and sustaining subscribers/
   end
 
   test "home omits the number from the callout when the count is zero" do
