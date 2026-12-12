@@ -90,7 +90,7 @@ class User < ApplicationRecord
   end
 
   def self.cached_confirmed_edu_domain_count
-    Rails.cache.fetch("stats/confirmed_edu_domain_count", expires_in: 1.hour) do
+    Rails.cache.fetch("stats/confirmed_edu_domain_count", expires_in: 1.day) do
       confirmed_edu_domain_count
     end
   end
