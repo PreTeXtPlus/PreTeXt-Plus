@@ -1,0 +1,73 @@
+# Institutions with paying PreTeXt.Plus subscribers, shown in the home page
+# logo carousel (see app/models/institution.rb). Logo files live in
+# app/assets/images/institutions/. Source comments, where present, name the
+# Wikimedia file the logo came from.
+
+- domain: alaska.edu
+  name: University of Alaska System
+  url: https://www.alaska.edu
+  logo: alaska.edu.svg # File:University of Alaska system logo.svg
+- domain: tamu.edu
+  name: Texas A&M University
+  url: https://www.tamu.edu
+  logo: tamu.edu.svg # File:Texas A&M University wordmark.svg
+- domain: southalabama.edu
+  name: University of South Alabama
+  url: https://www.southalabama.edu
+  logo: southalabama.edu.svg # File:University of South Alabama wordmark.svg
+- domain: hamilton.edu
+  name: Hamilton College
+  url: https://www.hamilton.edu
+  logo: hamilton.edu.svg # File:Hamilton College logo.svg
+- domain: gatech.edu
+  name: Georgia Institute of Technology
+  url: https://www.gatech.edu
+  logo: gatech.edu.svg # File:Georgia Tech logo 2021.svg
+- domain: montevallo.edu
+  name: University of Montevallo
+  url: https://www.montevallo.edu
+  logo: montevallo.edu.svg # File:University of Montevallo logo.svg
+- domain: temple.edu
+  name: Temple University
+  url: https://www.temple.edu
+  logo: temple.edu.svg # File:Temple University logo.svg
+- domain: emory.edu
+  name: Emory University
+  url: https://www.emory.edu
+  logo: emory.edu.svg
+- domain: fsu.edu
+  name: Florida State University
+  url: https://www.fsu.edu
+  logo: fsu.edu.svg
+- domain: fandm.edu
+  name: Franklin & Marshall College
+  url: https://www.fandm.edu
+  logo: fandm.edu.svg
+- domain: gvsu.edu
+  name: Grand Valley State University
+  url: https://www.gvsu.edu
+  logo: gvsu.edu.svg
+- domain: marshall.edu
+  name: Marshall University
+  url: https://www.marshall.edu
+  logo: marshall.edu.svg
+- domain: svsu.edu
+  name: Saginaw Valley State University
+  url: https://www.svsu.edu
+  logo: svsu.edu.svg
+- domain: umich.edu
+  name: University of Michigan
+  url: https://umich.edu
+  logo: umich.edu.svg
+- domain: und.edu
+  name: University of North Dakota
+  url: https://und.edu
+  logo: und.edu.svg
+- domain: wcu.edu
+  name: Western Carolina University
+  url: https://www.wcu.edu
+  logo: wcu.edu.svg
+- domain: unco.edu
+  name: University of Northern Colorado
+  url: https://www.unco.edu
+  logo: unco.edu.svg

@@ -16,14 +16,11 @@
 
     <%= yield :head %>
 
-    <link rel="manifest" href="/manifest.json">
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
     <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
     <%= javascript_include_tag "application", "data-turbo-track": "reload", type: "module" %>
 
-    <link rel="icon" href="/favicon.png" type="image/png">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/favicon.png">
+    <%= render "layouts/icons" %>
   </head>
 <body>
     <header class="fixed w-full">
@@ -103,7 +100,7 @@
                 }
             </script>
         <% end %>
-        <div class="grid max-w-screen-xl px-4 pb-8 mx-auto lg:gap-8 xl:gap-0 lg:pb-16 lg:grid-cols-12">
+        <div class="grid max-w-screen-xl px-4 pb-6 mx-auto lg:gap-8 xl:gap-0 lg:pb-8 lg:grid-cols-12">
             <div class="mr-auto place-self-center lg:col-span-7">
                 <h1 class="max-w-2xl mb-4 text-4xl font-extrabold leading-none tracking-tight md:text-5xl xl:text-6xl dark:text-white">
                     Easily author and share accessible and interactive mathematical documents.
@@ -142,6 +139,7 @@
         </div>
     </section>
     <!-- End block -->
+    <%= render "pages/institutions", edu_domain_count: @edu_domain_count, institutions: @institutions %>
     <!-- Start block -->
     <section id="about" class="bg-gray-100 dark:bg-gray-800">
         <div class="max-w-screen-xl px-4 py-8 mx-auto space-y-12 lg:space-y-20 lg:py-24 lg:px-6">
@@ -388,40 +386,6 @@
                     <svg width="24px" height="24px" viewBox="0 0 24 24" stroke-width="1.5" fill="none" xmlns="http://www.w3.org/2000/svg" class="inline-block mr-2"><path d="M14.3632 5.65156L15.8431 4.17157C16.6242 3.39052 17.8905 3.39052 18.6716 4.17157L20.0858 5.58579C20.8668 6.36683 20.8668 7.63316 20.0858 8.41421L18.6058 9.8942M14.3632 5.65156L4.74749 15.2672C4.41542 15.5993 4.21079 16.0376 4.16947 16.5054L3.92738 19.2459C3.87261 19.8659 4.39148 20.3848 5.0115 20.33L7.75191 20.0879C8.21972 20.0466 8.65806 19.8419 8.99013 19.5099L18.6058 9.8942M14.3632 5.65156L18.6058 9.8942" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                     Start writing
                 <% end %>
-            </div>
-        </div>
-    </section>
-    <!-- End block -->
-    <!-- Start block -->
-    <section id="asseen" class="bg-gray-50 dark:bg-gray-900 pt-8 lg:pt-16">
-        <div class="max-w-screen-xl px-4 pb-8 mx-auto lg:pb-16">
-            <p class="font-light mb-2 text-gray-600 lg:mb-8 md:text-md lg:text-lg dark:text-gray-400">
-                The free and open-source PreTeXt project is used or sponsored by these organizations:
-            </p>
-            <div class="grid grid-cols-2 gap-8 text-gray-600 sm:gap-12 sm:grid-cols-3 lg:grid-cols-6 dark:text-gray-400">
-                <a href="https://aimath.org" class="flex items-center lg:justify-center">
-                    <%= image_tag "aim-logo-white.svg", class: "hidden dark:inline-block", alt: "American Institute of Mathematics logo" %>
-                    <%= image_tag "aim-logo-black.svg", class: "dark:hidden", alt: "American Institute of Mathematics logo" %>
-                </a>
-                <a href="https://tbil.org" class="flex items-center lg:justify-center">
-                    <%= image_tag "tbil-logo-white.svg", class: "hidden dark:inline-block", alt: "Team Based Inquiry Learning logo" %>
-                    <%= image_tag "tbil-logo-black.svg", class: "dark:hidden", alt: "Team Based Inquiry Learning logo" %>
-                </a>
-                <a href="https://discrete.openmathbooks.org/dmoi4.html" class="flex items-center lg:justify-center">
-                    <%= image_tag "dmoi-logo-white.svg", class: "hidden dark:inline-block", alt: "Discrete Mathematics Open Intro logo" %>
-                    <%= image_tag "dmoi-logo-black.svg", class: "dark:hidden", alt: "Discrete Mathematics Open Intro logo" %>
-                </a>
-                <a href="https://simiode.qubeshub.org/" class="flex items-center lg:justify-center">
-                    <%= image_tag "simiode-logo-white.svg", class: "hidden dark:inline-block", alt: "SIMIODE logo" %>
-                    <%= image_tag "simiode-logo-black.svg", class: "dark:hidden", alt: "SIMIODE logo" %>
-                </a>
-                <a href="https://landing.runestone.academy/" class="flex items-center lg:justify-center">
-                    <%= image_tag "runestone-logo-white.svg", class: "hidden dark:inline-block", alt: "Runestone Academy logo" %>
-                    <%= image_tag "runestone-logo-black.svg", class: "dark:hidden", alt: "Runestone Academy logo" %>
-                </a>
-                <a href="https://www.nsf.gov" class="flex items-center lg:justify-center">
-                    <%= image_tag "nsf-logo.svg", alt: "National Science Foundation logo" %>
-                </a>
             </div>
         </div>
     </section>

@@ -1,6 +1,17 @@
 require "test_helper"
 
 class UserTest < ActiveSupport::TestCase
+  test "confirmed_edu_domain_count counts distinct confirmed .edu domains" do
+    before = User.confirmed_edu_domain_count
+    password = "password123"
+    User.create!(email: "a@edu-test-one.edu", username: "edu-a", password:, confirmed_at: Time.current)
+    User.create!(email: "b@edu-test-one.edu", username: "edu-b", password:, confirmed_at: Time.current)
+    User.create!(email: "c@edu-test-two.edu", username: "edu-c", password:, confirmed_at: Time.current)
+    User.create!(email: "d@edu-test-three.edu", username: "edu-d", password:, confirmed_at: nil)
+    User.create!(email: "e@edu-test.org", username: "edu-e", password:, confirmed_at: Time.current)
+    assert_equal before + 2, User.confirmed_edu_domain_count
+  end
+
   test "downcases and strips email" do
     user = User.new(email: " DOWNCASED@EXAMPLE.COM ")
     assert_equal("downcased@example.com", user.email)

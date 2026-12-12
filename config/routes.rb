@@ -274,4 +274,7 @@ Rails.application.routes.draw do
   get "up/cable" => "cable_health#show", as: :cable_health_check
 
   root "pages#home"
+
+  # Web app manifest: supplies the icon for installed apps and desktop shortcuts
+  get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
 end
