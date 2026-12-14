@@ -95,6 +95,20 @@ Checked in the real editor (headless Chromium, `/tryit`):
 - Desmos and a YouTube embed load. YouTube showed its player, not the no-referrer
   refusal.
 
+**No frame can navigate the editor (2026-12-14).** The page sandbox has no
+`allow-top-navigation`, so Chromium refused every way a page's script tried to send the
+editor's tab elsewhere: `top.location` in each spelling, obfuscated (`window["to"+"p"]`,
+`eval(atob(…))`), from a script fetched at run time, `window.open(…, "_top")`, a link or
+form aimed at `_top`, and after a click. The same page unsandboxed managed all of them.
+That is why authors' scripts are not checked for redirects: the browser's refusal does
+not depend on how the script is written, and a text check would. Iframes onto another
+site were unsandboxed, and one could navigate the editor after a click inside it, so
+`markIframePages` now sandboxes every iframe: another site gets `OUTSIDE_FRAME_SANDBOX`
+(its own origin, popups, no top navigation), anything else the page sandbox. YouTube,
+Desmos, a GeoGebra material, CalcPlot3D, MyOpenMath and CircuitJS draw the same under
+it. Published sites are not covered: there the pages are PreTeXt's own, same-origin with
+the book and unsandboxed (see "Open questions").
+
 **GeoGebra does not run in the sandbox.** Its loader (GWT) writes into a child frame's
 document, which an opaque origin may not do; the applet stays on its loading picture.
 So a page that is nothing but one GeoGebra material — what `<interactive geogebra="ID"/>`
@@ -374,7 +388,10 @@ the page. Either shrinks Phase 1 to a few lines. Nothing here waits on it.
 - A separate origin for iframe pages, so GeoGebra beyond a bare material (and whatever
   else turns out to need same-origin access to its own frames) can run with
   `allow-same-origin` and still reach nothing of the app's. Could be the `pub`-style
-  origin of `docs/build-targets.md`.
+  origin of `docs/build-targets.md`. It is also what a published site needs to sandbox
+  its interactives: there a page is same-origin with the book and unsandboxed, so its
+  script can navigate or rewrite the reader's page, and an opaque-origin sandbox would
+  stop GeoGebra.
 - Do Sage cells survive `sandbox="allow-scripts"`? JavaScript does; GeoGebra does
   not. **DoenetML does** (measured 2026-11-14, viewer and editor both; see
   `docs/doenet-plan.md`).

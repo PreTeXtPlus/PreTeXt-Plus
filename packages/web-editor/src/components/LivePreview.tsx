@@ -668,8 +668,11 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       const images = generatedImageUrl ? rewriteGeneratedImages(previewHtml, generatedImageUrl) : previewHtml;
       // An interactive's iframe names a page that exists nowhere: take the
       // `src` off and sandbox it here, before anything can request it. The
-      // page itself is set on the live iframe (see the delivery effect).
-      const rendered = markIframePages(images, previewPages);
+      // page itself is set on the live iframe (see the delivery effect). Every
+      // other iframe is sandboxed here too, so none can navigate the editor.
+      const rendered = markIframePages(images, previewPages, {
+        baseUrl: typeof document === "undefined" ? undefined : document.baseURI,
+      });
       const page =
         renderTarget === "slides"
           ? applyRevealView(rendered, revealView, revealZoom)

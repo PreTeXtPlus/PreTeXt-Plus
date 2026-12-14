@@ -25,6 +25,17 @@
  * reach. `allow-scripts` without `allow-same-origin` gives the page an opaque
  * origin: it runs, and can reach nothing of ours.
  *
+ * Nor can it send the editor's tab anywhere. A sandbox without
+ * `allow-top-navigation` makes the browser refuse every navigation of the
+ * editor or the preview from inside the frame, however the script is written,
+ * after a click, by a link or form aimed at `_top`, or from a script fetched
+ * at run time (measured in Chromium). That is why this is not done by reading
+ * the author's script for `top.location`: a check on the text is undone by
+ * `window["to"+"p"]` or a script from elsewhere, and trips on D3's
+ * `margin.top`. Every other iframe in the preview is sandboxed too, frames
+ * onto another site included ({@link OUTSIDE_FRAME_SANDBOX}): unsandboxed,
+ * such a page can navigate the editor's tab once the author clicks inside it.
+ *
  * **GeoGebra cannot run there.** Its loader (GWT) starts by writing into a
  * child frame's document, which an opaque origin may not do — measured, not
  * guessed: the applet stays on its loading picture. So an interactive that is
@@ -49,12 +60,69 @@ export type { IframePages };
  */
 export const IFRAME_PAGE_SANDBOX = "allow-scripts";
 
+/**
+ * The sandbox an iframe onto another site runs in: Desmos, YouTube, a
+ * GeoGebra material, MyOpenMath, an author's `@iframe="https://…"`. It keeps
+ * its own origin, which those services need for their storage and their
+ * messages, and that is safe only because the origin is not ours: a frame on
+ * another site cannot reach into the preview to take its sandbox off. What it
+ * lacks is `allow-top-navigation`. Popups are allowed, so an "Open in Desmos"
+ * link works, and escape the sandbox, so the site opens as itself; a popup
+ * cannot navigate the editor either (measured).
+ */
+export const OUTSIDE_FRAME_SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation";
+
 /** The attribute a marked iframe carries: the name of the page it shows. */
 export const IFRAME_PAGE_ATTRIBUTE = "data-ptx-iframe-page";
 
-const IFRAME_TAG = /<iframe\b([^>]*)>/g;
-const SRC_ATTRIBUTE = /\ssrc="([^"]*)"/;
-const SANDBOX_ATTRIBUTE = /\ssandbox(?:="[^"]*")?/g;
+/**
+ * An iframe's start tag. Quoted values are stepped over whole, as the
+ * browser's tokenizer does: PreTeXt leaves a `>` in an attribute unescaped, so
+ * `@iframe="https://x.test/?a>b"` must not end the tag early, or the sandbox
+ * written after it would land inside the `src`.
+ */
+const IFRAME_TAG = /<iframe(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+interface Attribute {
+  /** Lower case, as the browser reads it. */
+  name: string;
+  /** Still encoded; undefined for a bare attribute. */
+  value?: string;
+  /** As written, to be written back unchanged. */
+  text: string;
+}
+
+function readAttributes(text: string): Attribute[] {
+  return Array.from(text.matchAll(ATTRIBUTE), (m) => ({
+    name: m[1].toLowerCase(),
+    value: m[2] ?? m[3] ?? m[4],
+    text: m[0],
+  }));
+}
+
+function iframeTag(attributes: Attribute[], extra: string): string {
+  return `<iframe${attributes.map((attribute) => ` ${attribute.text}`).join("")}${extra}>`;
+}
+
+/**
+ * The sandbox for an iframe that shows `src` (decoded) rather than a page of
+ * the render: {@link OUTSIDE_FRAME_SANDBOX} for a web address on another
+ * origin than `baseUrl`'s, else the page sandbox. Anything else would share
+ * our origin (a relative path, a `blob:`), or has none worth keeping.
+ */
+function sandboxFor(src: string | undefined, baseUrl: string | undefined): string {
+  if (src === undefined) return IFRAME_PAGE_SANDBOX;
+  try {
+    const url = new URL(src, baseUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return IFRAME_PAGE_SANDBOX;
+    if (baseUrl !== undefined && url.origin === new URL(baseUrl).origin) return IFRAME_PAGE_SANDBOX;
+    return OUTSIDE_FRAME_SANDBOX;
+  } catch {
+    return IFRAME_PAGE_SANDBOX;
+  }
+}
 
 /**
  * A GeoGebra applet's parameters as PreTeXt writes them when a material id is
@@ -94,29 +162,54 @@ function encodeAttribute(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
+export interface MarkIframePagesOptions {
+  /**
+   * The editor page's URL, which the preview's relative URLs resolve against
+   * (as {@link PrepareIframePagesOptions.baseUrl}): an iframe onto its origin
+   * is not another site, and gets the page sandbox.
+   */
+  baseUrl?: string;
+}
+
 /**
- * `html` with every iframe whose `src` names one of `pages` marked for
+ * `html` with every iframe sandboxed, replacing any sandbox the markup
+ * carried. One whose `src` names one of `pages` is marked for
  * {@link deliverIframePages}: the `src` removed, the name moved to
- * {@link IFRAME_PAGE_ATTRIBUTE}, and the sandbox set (replacing any the
- * markup carried). Iframes onto a service — Desmos, YouTube — name no page
- * and are left exactly as they are.
+ * {@link IFRAME_PAGE_ATTRIBUTE}, and {@link IFRAME_PAGE_SANDBOX} set — unless
+ * the page is a bare GeoGebra material, framed from geogebra.org instead. An
+ * iframe onto another site (Desmos, YouTube) keeps its `src` and gets
+ * {@link OUTSIDE_FRAME_SANDBOX}; anything else gets the page sandbox.
  */
-export function markIframePages(html: string, pages: IframePages): string {
-  if (Object.keys(pages).length === 0) return html;
-  return html.replace(IFRAME_TAG, (whole, attributes: string) => {
-    const src = SRC_ATTRIBUTE.exec(attributes);
-    if (!src) return whole;
-    const name = decodeAttribute(src[1]);
-    if (!Object.prototype.hasOwnProperty.call(pages, name)) return whole;
-    const service = geogebraMaterialUrl(pages[name]);
-    if (service) return whole.replace(SRC_ATTRIBUTE, ` src="${service}"`);
-    const rest = (
-      attributes.slice(0, src.index) + attributes.slice(src.index + src[0].length)
-    ).replace(SANDBOX_ATTRIBUTE, "");
-    return (
-      `<iframe${rest} ${IFRAME_PAGE_ATTRIBUTE}="${encodeAttribute(name)}"` +
-      ` sandbox="${IFRAME_PAGE_SANDBOX}">`
+export function markIframePages(
+  html: string,
+  pages: IframePages,
+  { baseUrl }: MarkIframePagesOptions = {},
+): string {
+  return html.replace(IFRAME_TAG, (_whole, text: string) => {
+    const attributes = readAttributes(text).filter(
+      (attribute) => attribute.name !== "sandbox" && attribute.name !== IFRAME_PAGE_ATTRIBUTE,
     );
+    // The browser reads the first of a repeated attribute, and so does this.
+    const srcValue = attributes.find((attribute) => attribute.name === "src")?.value;
+    const src = srcValue === undefined ? undefined : decodeAttribute(srcValue);
+    if (src !== undefined && Object.prototype.hasOwnProperty.call(pages, src)) {
+      const service = geogebraMaterialUrl(pages[src]);
+      if (service) {
+        const framed = attributes.map((attribute) =>
+          attribute.name === "src" ? { ...attribute, text: `src="${encodeAttribute(service)}"` } : attribute,
+        );
+        return iframeTag(framed, ` sandbox="${OUTSIDE_FRAME_SANDBOX}"`);
+      }
+      return iframeTag(
+        attributes.filter((attribute) => attribute.name !== "src" && attribute.name !== "srcdoc"),
+        ` ${IFRAME_PAGE_ATTRIBUTE}="${encodeAttribute(src)}" sandbox="${IFRAME_PAGE_SANDBOX}"`,
+      );
+    }
+    // A `srcdoc` wins over any `src`, and its document would be ours.
+    const sandbox = attributes.some((attribute) => attribute.name === "srcdoc")
+      ? IFRAME_PAGE_SANDBOX
+      : sandboxFor(src, baseUrl);
+    return iframeTag(attributes, ` sandbox="${sandbox}"`);
   });
 }
 
