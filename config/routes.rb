@@ -23,6 +23,23 @@ Rails.application.routes.draw do
   # host and the app loses its routes.
   published_origin = Rails.application.config.x.published_url_options.presence
   if published_origin
+    # The frames origin: where a published page's interactives, and any other page of
+    # the author's it frames, are served from, sandboxed, so that their scripts can
+    # neither reach the book page nor send the reader's tab anywhere. The published
+    # origin redirects a frame's request here (ServesBuildFiles#serve_framed_author_page),
+    # so the same build is served under the same paths. Unset until its DNS exists.
+    frames_origin = Rails.application.config.x.frames_url_options.presence
+    if frames_origin
+      constraints host: frames_origin[:host] do
+        get "o/:project_id/:target_slug/*relative_path" => "published#show", format: false
+        get "p/:build_id/:token(/*relative_path)" => "build_previews#show", format: false
+
+        frames_app_host = Rails.application.config.action_mailer.default_url_options[:host]
+        get "/", to: redirect(host: frames_app_host)
+        match "*path", via: :all, format: false, to: redirect(host: frames_app_host)
+      end
+    end
+
     constraints host: published_origin[:host] do
       get "o/:project_id/:target_slug" => "published#redirect_to_index", as: :published
       get "o/:project_id/:target_slug/*relative_path" => "published#show",

@@ -15,6 +15,34 @@ module ServesBuildFiles
   # an <img src="diagram.svg"> in built output downloads instead of rendering.
   INLINE_OVERRIDE_CONTENT_TYPES = %w[ image/svg+xml ].freeze
 
+  # Author pages: the pages in a build where an author's script runs, as against
+  # PreTeXt's own pages of the book, which carry none of it. They are an interactive's
+  # page (PreTeXt writes one per `<interactive platform>`, `<id>-if.html`, beside the
+  # book's pages, and frames it from the book), and anything a browser would run that
+  # sits in the external or generated directory: a project file named `.html`, an SVG
+  # with a `<script>`, an Asymptote or Sage page. Anyone can publish here, so each of
+  # these is, potentially, a page on our domain that sends a student to a phishing site
+  # the moment it opens. See docs/build-targets.md.
+  ACTIVE_CONTENT_TYPES = %w[ text/html application/xhtml+xml image/svg+xml text/xml application/xml ].freeze
+  AUTHOR_DIRECTORIES = %w[ external/ generated/ ].freeze
+  INTERACTIVE_PAGE_SUFFIX = "-if.html".freeze
+
+  # An author page opened on its own -- a link straight to it, typed or clicked: shown,
+  # but nothing runs, nothing submits, and nothing navigates, a `<meta http-equiv=
+  # "refresh">` included (measured in Chromium). It has no business being opened like
+  # this, but it is a file in a public build, so it is shown rather than hidden.
+  INERT_SANDBOX = "sandbox".freeze
+
+  # An author page framed from the frames origin. Its own origin -- not the book's, so it
+  # cannot reach into the book page, and real, so GeoGebra's loader and localStorage
+  # work -- and no `allow-top-navigation`, so neither a script nor a link nor a form can
+  # send the reader's tab anywhere. The rest is what an interactive may reasonably do.
+  FRAME_SANDBOX = "sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-downloads " \
+    "allow-popups allow-popups-to-escape-sandbox allow-presentation".freeze
+
+  # Sec-Fetch-Dest values that mean "this will be shown in a frame of a page".
+  FRAMED_DESTINATIONS = %w[ iframe frame embed object ].freeze
+
 
   private
 
@@ -29,8 +57,16 @@ module ServesBuildFiles
       file_data = cached_file_data(build, relative_path)
       raise ActiveRecord::RecordNotFound unless file_data
 
+      author_page = author_page?(file_data)
+      # The same URL is answered differently for a frame, a tab and an <img>.
+      append_vary("Sec-Fetch-Dest") if author_page
+
       if disposition == "attachment"
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "attachment")
+      elsif author_page && fetch_destination == "document"
+        send_author_page(file_data, INERT_SANDBOX)
+      elsif author_page && framed_request? && (origin = frames_origin)
+        serve_framed_author_page(file_data, origin)
       elsif file_data[:content_type] == "text/html"
         content = ActiveStorage::Blob.service.download(file_data[:blob_key])
         content = inject_private_preview_banner(content, manage_url) if manage_url
@@ -38,6 +74,72 @@ module ServesBuildFiles
       else
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "inline")
       end
+    end
+
+    # By the path it was stored under, never the one asked for.
+    #
+    # Named, not read: a division whose ref ends in `-if` has a book page that would be
+    # taken for an interactive's, and opened on its own it would show with PreTeXt's
+    # scripts off.
+    def author_page?(file_data)
+      path = file_data[:path].to_s
+      ACTIVE_CONTENT_TYPES.include?(file_data[:content_type]) &&
+        (File.basename(path).end_with?(INTERACTIVE_PAGE_SUFFIX) || AUTHOR_DIRECTORIES.any? { |dir| path.start_with?(dir) })
+    end
+
+    # What the browser will do with the response (Fetch Metadata): "document" for a
+    # page opened in a tab, "iframe" for a frame, "image" for an <img>, "empty" for a
+    # script's fetch(). Sent by Chrome, Firefox and Safari 16.4 on; absent from older
+    # browsers.
+    def fetch_destination
+      request.headers["Sec-Fetch-Dest"].presence
+    end
+
+    # A frame, or a browser too old to say. Such a browser is given the frame's answer,
+    # so its interactives keep working; it is also the one case where a link straight to
+    # an author page still runs it (sandboxed, on the frames origin).
+    def framed_request?
+      dest = fetch_destination
+      dest.nil? || FRAMED_DESTINATIONS.include?(dest)
+    end
+
+    # The origin author pages are framed from, when there is one (production only, once
+    # its DNS exists). Without it a framed author page is served here, as it always was.
+    # Only beside a published origin, as the routes mount it.
+    def frames_origin
+      config = Rails.application.config.x
+      config.frames_url_options.presence if config.published_url_options.presence
+    end
+
+    # On the frames origin, the page itself, sandboxed. Anywhere else, a redirect to the
+    # same path there: the frame follows it, and the page's relative URLs (its scripts,
+    # `external/…`) resolve against the frames origin, which serves the same build. So
+    # the build is not rewritten -- the page is where PreTeXt put it.
+    def serve_framed_author_page(file_data, origin)
+      if request.host == origin[:host]
+        # Framed by the published origin, a page on another.
+        response.headers.except!("X-Frame-Options")
+        response.headers["X-Robots-Tag"] = "noindex"
+        send_author_page(file_data, FRAME_SANDBOX)
+      else
+        # A private preview's token is in the path; the redirect must not outlive it.
+        response.headers["Cache-Control"] = "no-store"
+        redirect_to ActionDispatch::Http::URL.full_url_for(**origin.to_h.symbolize_keys, path: request.original_fullpath),
+          status: :found, allow_other_host: true
+      end
+    end
+
+    # Sent from here, even an SVG, because the sandbox is a response header and storage
+    # would not send it.
+    def send_author_page(file_data, sandbox)
+      response.headers["Content-Security-Policy"] = sandbox
+      response.headers["X-Content-Type-Options"] = "nosniff"
+      send_data ActiveStorage::Blob.service.download(file_data[:blob_key]),
+        type: file_data[:content_type], disposition: "inline"
+    end
+
+    def append_vary(header)
+      response.headers["Vary"] = [ response.headers["Vary"].presence, header ].compact.join(", ")
     end
 
     # A fixed banner survives whatever CSS the built page ships, so a private preview can
@@ -66,10 +168,11 @@ module ServesBuildFiles
       doc.to_html
     end
 
+    # With `path`, the stored path the request matched.
     def cached_file_data(build, path, reattempt = true)
       candidate_paths(path).each do |candidate|
         data = Rails.cache.read(file_cache_key(build, candidate))
-        return data if data
+        return data.merge(path: candidate) if data
       end
 
       return nil unless reattempt

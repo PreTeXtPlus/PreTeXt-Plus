@@ -44,6 +44,10 @@ Rails.application.configure do
   # suite actually tests. Integration tests reach it with `host! "pub.example.com"`.
   config.x.published_url_options = { host: "pub.example.com" }
 
+  # Likewise the frames origin, unset in production until its DNS exists. Reached with
+  # `host! "frames.example.com"`.
+  config.x.frames_url_options = { host: "frames.example.com" }
+
   # Exercise the Spaces CDN host rewrite (see production.rb and
   # ApplicationController#redirect_to_cdn_url) rather than leaving it unset.
   config.x.spaces_cdn_host = "cdn.example.com"

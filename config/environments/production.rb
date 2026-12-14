@@ -77,6 +77,14 @@ Rails.application.configure do
   # with it. Unset in development, where Codespaces forwards exactly one host.
   config.x.published_url_options = { host: "pub.pretext.plus", protocol: "https" }
 
+  # The frames origin: a published page's interactives (and any other page of the
+  # author's it frames) are redirected here and served sandboxed, so they cannot send a
+  # reader's tab anywhere (see ServesBuildFiles). Left unset until DNS, TLS and the proxy
+  # answer for the host; then uncomment this and add the host to config.hosts below.
+  # Until then a framed author page is served on the published origin as before, and
+  # only opening one on its own is made inert.
+  # config.x.frames_url_options = { host: "frames.pretext.plus", protocol: "https" }
+
   # Specify outgoing SMTP server. Remember to add smtp/* credentials via bin/rails credentials:edit.
   # config.action_mailer.smtp_settings = {
   #   user_name: Rails.application.credentials.dig(:smtp, :user_name),

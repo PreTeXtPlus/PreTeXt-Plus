@@ -838,10 +838,10 @@ the cookie is not sent in the first place. The cookie-shadowing caveat is closed
   page; the iframe now follows share's redirect to the published origin, so the frame's
   *content* runs there, not on the app origin. The quick build itself survives until
   PR 5, but no longer renders anywhere on the session origin.
-- **Owner preview (`BuildFilesController`) serves the owner's own build HTML on the app
-  origin, login-only.** Running your own scripts is self-XSS; the social-engineering
-  path (copy a stranger's project, build it, preview it) remains and is the reason a
-  GitHub-style separate domain for *all* build output could still be worth it later.
+- ~~Owner preview (`BuildFilesController`) serves the owner's own build HTML on the app
+  origin.~~ No longer: `BuildFilesController` checks the session and redirects to the
+  published origin with a short-lived token (`BuildPreviewsController`), since the
+  script in a build may be a collaborator's.
 - **Devise's `remember_user_token` cookie is not `__Host-`-prefixed** (Devise does not
   make the cookie name configurable), so a subdomain could in principle shadow it to
   fixate a remembered login. Low value to an attacker — it grants the attacker's own
@@ -850,6 +850,83 @@ the cookie is not sent in the first place. The cookie-shadowing caveat is closed
   non-HTML asset fetched from a published page may hop `pub → app origin → CDN`. One
   extra 302, no exposure: the app-origin hop is Active Storage's signed redirect, not
   user content.
+
+---
+
+## Author pages on the published origin, and the frames origin
+
+**Status (2026-12-14): Rails side written; the frames origin is off until its DNS
+exists.** Opening an author page on its own is made inert now, with no DNS needed.
+
+### The exposure
+
+Moving published output to `pub.pretext.plus` kept author scripts away from sessions.
+It did nothing about the readers. Anyone can sign up and publish for free, so a page on
+our domain can send a student to a phishing site the moment it opens. An author's script
+reaches `pub` three ways, measured in Chromium:
+
+- **An interactive's page** (`<id>-if.html`, which PreTeXt writes beside the book's pages
+  and frames from them). It is same-origin with the book and unsandboxed, so it can
+  navigate the reader's tab or rewrite the book page. It can also be linked to directly.
+- **A project file named `.html`.** It is copied into the build's `external/` and served
+  as a page, so an author can host a whole phishing page at a `pub.pretext.plus` URL.
+- **An SVG with a `<script>`**, served inline, which runs when the file is opened directly.
+
+### What does not work
+
+- **Checking authors' scripts for `top.location`.** `window["to"+"p"]`, `eval(atob(…))`
+  or a script fetched at run time gets past any check on the text, and D3's
+  `margin.top` trips it.
+- **A `sandbox` attribute on the iframe, upstream in PreTeXt.** It stops the interactive
+  inside a book page, but the attacker writes the links, and a link straight to
+  `x-if.html` has no attribute. The page is also same-origin with the book, so the
+  sandbox cannot include `allow-same-origin` (the page could take it off), and without
+  it GeoGebra with a script does not load. Exempting GeoGebra would leave a hole: the
+  attacker writes `platform="geogebra"`.
+
+### What `ServesBuildFiles` does
+
+It decides by *author page* (an `-if.html` page, or HTML, SVG or XML under `external/`
+or `generated/`, by the path it is stored under) and by the browser's `Sec-Fetch-Dest`,
+which says what the response is for. The build output is not rewritten.
+
+| Request for an author page | Answer |
+|---|---|
+| `document`: opened on its own | Served with `Content-Security-Policy: sandbox`. Nothing runs or submits, and no `<meta refresh>` fires. On `pub` and on the frames origin alike, and live without DNS |
+| `iframe` (or no header): framed | On `pub`, a 302 to the same path on the frames origin. There, served with `sandbox allow-scripts allow-same-origin …` and no `allow-top-navigation`: its own origin, not the book's, so it cannot reach the book, and GeoGebra and `localStorage` work; nothing can navigate the reader. Relative URLs resolve against the frames origin, which serves the same build |
+| anything else (`image`, `script`, a `fetch`) | As before |
+
+The book's own pages are untouched. Measured in Chromium against a stand-in server:
+
+| | Interactive in a book page | Link straight to `x-if.html` | GeoGebra with a script |
+|---|---|---|---|
+| Before | redirects | redirects | works |
+| Upstream `sandbox="allow-scripts"` | blocked | redirects | does not load |
+| Frames origin, as above | blocked | blocked | works |
+
+### Limits
+
+- **An author can still write a link, or draw a login form inside an interactive.** This
+  stops pages from taking over the reader's tab; it does not make published content
+  trustworthy. The larger levers are a "report abuse" link with takedown, and a separate
+  registrable domain for published sites (the option weighed above and not taken).
+- **Browsers without `Sec-Fetch-Dest`** (Safari before 16.4) are given the frame's
+  answer, so their interactives work. For them a direct link still runs the page,
+  sandboxed on the frames origin.
+- **A division whose ref ends in `-if`** has a book page taken for an interactive's.
+  Opened on its own, it shows with PreTeXt's scripts off.
+- **Not checked:** whether Runestone's JavaScript ActiveCode runs author code in the book
+  page itself.
+
+### To turn the frames origin on
+
+1. DNS, TLS and proxy routing for `frames.pretext.plus`, as for `pub` above.
+2. Uncomment `config.x.frames_url_options` in `production.rb`, and add the host to
+   `config.hosts`.
+3. From a real browser, check that an interactive in a published page loads from
+   `frames.pretext.plus`, that GeoGebra draws, and that `top.location` from it is refused.
+   Also check that a link straight to `x-if.html` shows the page inert, and that nothing
+   else answers on the frames host.
 
 ---
 
