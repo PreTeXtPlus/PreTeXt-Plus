@@ -21,7 +21,11 @@ module ServesBuildFiles
     # `disposition: "attachment"` is how a single-file output (a PDF, a SCORM package) is
     # downloaded as itself rather than browsed. It redirects to storage like any other
     # non-html file, so a large package never occupies a web worker.
-    def serve_build_file(build, relative_path, disposition: "inline", private_preview: false)
+    #
+    # `manage_url` marks the page as an author's private preview: it gets the banner,
+    # linking there. A full URL when the page is served from another origin than the
+    # project's own page.
+    def serve_build_file(build, relative_path, disposition: "inline", manage_url: nil)
       file_data = cached_file_data(build, relative_path)
       raise ActiveRecord::RecordNotFound unless file_data
 
@@ -29,7 +33,7 @@ module ServesBuildFiles
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "attachment")
       elsif file_data[:content_type] == "text/html"
         content = ActiveStorage::Blob.service.download(file_data[:blob_key])
-        content = inject_private_preview_banner(content, project_path(build.project)) if private_preview
+        content = inject_private_preview_banner(content, manage_url) if manage_url
         send_data content, type: "text/html", disposition: "inline"
       else
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "inline")
@@ -38,13 +42,17 @@ module ServesBuildFiles
 
     # A fixed banner survives whatever CSS the built page ships, so a private preview can
     # never be mistaken for the finished public site while it's open in a tab.
-    def private_preview_banner(manage_path)
+    #
+    # "Won't keep working", not "won't work": on the published origin the link carries
+    # its own short-lived permission (BuildPreviewsController), so for that long it
+    # opens for whoever has it.
+    def private_preview_banner(manage_url)
       (
         "<style>@media print { .no-print { display: none !important; }}</style>" \
         '<div class="no-print" style="background:#4e6172;color:#aad4f9;font:14px/1.4 sans-serif;' \
         'text-align:center;padding:8px 12px;">' \
-        "This private preview is only available to authors. This link won't work for anyone else. " \
-        "<a href='#{manage_path}' style='color:#fff'>[Manage project]</a>" \
+        "This private preview is only available to authors. This link won't keep working for anyone else. " \
+        "<a href='#{ERB::Util.html_escape(manage_url)}' style='color:#fff'>[Manage project]</a>" \
         "</div>"
       ).freeze
     end
@@ -52,9 +60,9 @@ module ServesBuildFiles
     # Nokogiri's HTML5 parser always resolves a real <body> to prepend into -- even for a
     # bodyless fragment, which build output can be (see the fixtures) -- so there is no
     # separate fallback path to maintain the way a regex against "<body>" would need.
-    def inject_private_preview_banner(html, manage_path)
+    def inject_private_preview_banner(html, manage_url)
       doc = Nokogiri::HTML5(html)
-      doc.at_css("body")&.prepend_child(Nokogiri::HTML5.fragment(private_preview_banner(manage_path)))
+      doc.at_css("body")&.prepend_child(Nokogiri::HTML5.fragment(private_preview_banner(manage_url)))
       doc.to_html
     end
 

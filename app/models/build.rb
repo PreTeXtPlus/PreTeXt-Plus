@@ -8,6 +8,25 @@ class Build < ApplicationRecord
   has_one_attached :zip
   has_many :build_files, dependent: :destroy
 
+  # How long a private preview link works without the session that issued it. A build's
+  # output is previewed on the published origin, which has no session, so the link
+  # itself is what grants access (see BuildPreviewsController) -- and for this long it
+  # grants it to anyone holding the link. Long enough that a page left open still loads
+  # what it fetches later (knowls, the search index); short enough that a pasted link
+  # is not a way to publish.
+  PREVIEW_TOKEN_TTL = 1.hour
+
+  # What BuildFilesController puts in a preview link once the session has been checked.
+  def preview_token
+    signed_id(purpose: :preview, expires_in: PREVIEW_TOKEN_TTL)
+  end
+
+  # The build a preview token was issued for, or nil when the token has expired or is
+  # not one of ours.
+  def self.find_by_preview_token(token)
+    find_signed(token, purpose: :preview)
+  end
+
   # `canceled` is terminal but distinct from `failed`: nothing went wrong with the
   # source, the author simply stopped waiting, and a row that says Failed would send them
   # hunting through a log for an error that isn't there.

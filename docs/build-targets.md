@@ -669,7 +669,15 @@ Still live — things future work can break:
   and `__Host-`-prefixed on purpose; that is the security boundary. The owner-preview
   exception in `PublishedController` was removed for exactly this reason — re-adding a
   `can?` there would pass in tests (Warden bypasses cookies) and never fire in
-  production.
+  production. What a private preview needs instead is a token in its URL (see
+  `BuildPreviewsController`).
+- **Nothing on the app origin may render a build.** `BuildFilesController` checks the
+  session and redirects; it never sends a page. A new way of showing build output —
+  or any other HTML an author wrote — has to go to the published origin too, or into
+  a sandboxed frame. Development masks a mistake here as well, since it has one origin.
+- **`BuildFilesController` authorizes `:preview`, not `:read`.** `Ability` grants
+  `:read` on a published target's current build to everyone, for
+  `PublishedController`; this route is the authors' own.
 
 Already handled, recorded because the reasoning is not obvious from the diff:
 
@@ -780,7 +788,21 @@ the cookie is not sent in the first place. The cookie-shadowing caveat is closed
   never travels to the published origin, so the owner is anonymous there and the
   exception could never fire in production; keeping it would have made the test suite
   lie (Warden's test mode bypasses cookies). Owners preview via the dashboard's Preview
-  button, which serves the same bytes through the login-only `build_file_path`.
+  button (`build_file_path`), which is login-only.
+- **Private previews render on the published origin too (2026-12-10).** That Preview
+  button used to serve the build's HTML from the app origin, which was the exposure
+  above all over again, only for a smaller audience: a collaborator's script, or one
+  in a project an admin was asked to look at, ran with the viewer's session. Worse,
+  the route asked `Ability` for `:read`, which a published target's current build
+  grants to everyone — so any signed-in account could open any published build on
+  the app origin from a link. Now `BuildFilesController` only decides who may look
+  (the project's owner, collaborators and admins) and redirects to
+  `pub.pretext.plus/p/:build_id/:token/…`, where `BuildPreviewsController` serves the
+  page. The token is a signed id that expires (`Build::PREVIEW_TOKEN_TTL`, an hour)
+  and is the whole of the authorization there, so for that long the link opens for
+  whoever holds it. It sits in the path so the page's relative links carry it. One
+  that has expired, or is another build's, goes back to the app origin for a fresh
+  one. Downloads still come straight from storage as attachments.
 - **Legacy share links redirect too, in every case.** `/projects/:id/share` URLs are
   already in the world, so on the app origin the action never renders: a published site
   redirects to its `/o/…` URL, and the quick-build fallback redirects to the *same
