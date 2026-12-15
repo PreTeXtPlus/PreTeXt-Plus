@@ -25,7 +25,10 @@ module ServesBuildFiles
     # `manage_url` marks the page as an author's private preview: it gets the banner,
     # linking there. A full URL when the page is served from another origin than the
     # project's own page.
-    def serve_build_file(build, relative_path, disposition: "inline", manage_url: nil)
+    #
+    # `permanent_since` is the date a public target was frozen (Target#permanent_at): its
+    # pages get the (?) badge that says so.
+    def serve_build_file(build, relative_path, disposition: "inline", manage_url: nil, permanent_since: nil)
       file_data = cached_file_data(build, relative_path)
       raise ActiveRecord::RecordNotFound unless file_data
 
@@ -33,7 +36,8 @@ module ServesBuildFiles
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "attachment")
       elsif file_data[:content_type] == "text/html"
         content = ActiveStorage::Blob.service.download(file_data[:blob_key])
-        content = inject_private_preview_banner(content, manage_url) if manage_url
+        content = inject_into_body(content, private_preview_banner(manage_url), prepend: true) if manage_url
+        content = inject_into_body(content, permanent_badge(permanent_since)) if permanent_since
         send_data content, type: "text/html", disposition: "inline"
       else
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "inline")
@@ -57,12 +61,40 @@ module ServesBuildFiles
       ).freeze
     end
 
-    # Nokogiri's HTML5 parser always resolves a real <body> to prepend into -- even for a
+    # A small fixed (?) in the lower-right of every page of a permanent output, whose
+    # tooltip dates the freeze. Everything is inline and namespaced, because it has to
+    # look the same over whatever CSS the built page ships, and must not restyle it.
+    # Focusable, so a tap or Tab opens it too; aria-label carries it for screen readers.
+    def permanent_badge(permanent_since)
+      note = ERB::Util.html_escape(
+        "This document was published permanently on PreTeXt.Plus on #{permanent_since.to_date.to_fs(:long)}."
+      )
+      "<style>" \
+        ".ptxplus-permanent{position:fixed;right:12px;bottom:12px;z-index:2147483647;" \
+        "font:12px/1.4 system-ui,sans-serif}" \
+        ".ptxplus-permanent>span:first-child{display:flex;align-items:center;justify-content:center;" \
+        "width:24px;height:24px;border-radius:50%;background:#4e6172;color:#fff;font-weight:700;" \
+        "cursor:help;opacity:.75;box-shadow:0 1px 3px rgba(0,0,0,.3)}" \
+        ".ptxplus-permanent>span:last-child{display:none;position:absolute;right:0;bottom:32px;" \
+        "width:max-content;max-width:min(260px,calc(100vw - 24px));padding:6px 10px;border-radius:6px;" \
+        "background:#1f2937;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}" \
+        ".ptxplus-permanent:hover>span:first-child,.ptxplus-permanent:focus>span:first-child{opacity:1}" \
+        ".ptxplus-permanent:hover>span:last-child,.ptxplus-permanent:focus>span:last-child{display:block}" \
+        "@media print{.ptxplus-permanent{display:none!important}}" \
+        "</style>" \
+        "<div class=\"ptxplus-permanent\" tabindex=\"0\" role=\"note\" aria-label=\"#{note}\">" \
+        "<span aria-hidden=\"true\">?</span><span aria-hidden=\"true\">#{note}</span>" \
+        "</div>"
+    end
+
+    # Nokogiri's HTML5 parser always resolves a real <body> to insert into -- even for a
     # bodyless fragment, which build output can be (see the fixtures) -- so there is no
     # separate fallback path to maintain the way a regex against "<body>" would need.
-    def inject_private_preview_banner(html, manage_url)
+    def inject_into_body(html, fragment, prepend: false)
       doc = Nokogiri::HTML5(html)
-      doc.at_css("body")&.prepend_child(Nokogiri::HTML5.fragment(private_preview_banner(manage_url)))
+      body = doc.at_css("body")
+      node = Nokogiri::HTML5.fragment(fragment)
+      prepend ? body&.prepend_child(node) : body&.add_child(node)
       doc.to_html
     end
 

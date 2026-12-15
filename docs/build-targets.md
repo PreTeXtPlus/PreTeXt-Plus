@@ -237,6 +237,33 @@ Cancelling races a build that was already finishing, so the guards in
 (`return if build.success? || build.canceled?`) are what stop a canceled build from importing
 its output over the top of what is published.
 
+### Permanent outputs
+
+A published output can be frozen on the build it serves, for citing or archiving
+(`targets#make_permanent`, the drawer's "Make permanent"). `targets.permanent_at` is both
+the flag and the date readers are shown.
+
+- **Who:** the project owner, and only while subscribed (`Ability`, `:make_permanent`).
+  Collaborators can't: it is irreversible and binds the project's visibility.
+- **When:** published, with a live build, nothing in flight and nothing awaiting review
+  (`Target#permanent_eligible?`).
+- **What it does:** deletes every build but the live one (`Target#make_permanent!`), and
+  from then on the target's `state` is `:permanent` — never `:stale`, never a bulk-build
+  candidate.
+- **What it refuses, in the models rather than only the UI:** new builds
+  (`Build#target_not_permanent`), deleting the live build — so "Restore previous build" too
+  (`Build#keep_permanent_build`) — unpublishing or clearing `permanent_at`
+  (`Target#permanent_is_final`), and making the project Private
+  (`Project#permanent_targets_block_private`). Build settings are refused in
+  `PublicationSettingsController`. Removing the whole output (or project) still works and
+  cascades.
+- **What readers see:** `PublishedController` passes `permanent_at` to
+  `ServesBuildFiles#serve_build_file`, which appends a fixed (?) badge to the lower right
+  of every HTML page; hovering or focusing it reads "This document was published
+  permanently on PreTeXt.Plus on <date>." Private previews never get it.
+- **Copies** (`Project#full_dup`) do not inherit permanence, as they don't inherit
+  `published`.
+
 ### Where the log comes from
 
 The build server sends **no `log` key**. `notify.py`'s `_build_payload` carries `log_tail`

@@ -24,9 +24,11 @@
         <%= link_to "Public link ↗", target_public_url(target),
               class: "text-xs font-medium text-indigo-700 hover:underline",
               target: "_blank", rel: "noopener", data: { turbo: false } %>
-        <%= button_to "Unpublish", publish_project_target_path(target.project, target),
-              method: :patch, params: { published: false },
-              class: "cursor-pointer text-xs text-gray-500 hover:underline" %>
+        <% unless target.permanent? %>
+          <%= button_to "Unpublish", publish_project_target_path(target.project, target),
+                method: :patch, params: { published: false },
+                class: "cursor-pointer text-xs text-gray-500 hover:underline" %>
+        <% end %>
       <% elsif target.current_build.present? %>
         <%= button_to "Publish", publish_project_target_path(target.project, target),
               method: :patch, params: { published: true },
@@ -85,7 +87,7 @@
       <%= button_to "Cancel", cancel_project_build_path(target.project, target.latest_build),
             class: "#{button_classes(color: "gray", outlined: true)} px-2.5 py-1.5 text-sm",
             data: { turbo_confirm: "Stop this build? Nothing that is already published changes." } %>
-    <% else %>
+    <% elsif !target.permanent? %>
       <%# Only a row that wants attention gets a filled button. %>
       <% emphasize = [ :stale, :never ].include?(state) %>
       <%= button_to (state == :never ? "Build" : "Rebuild"),

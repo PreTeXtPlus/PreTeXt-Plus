@@ -42,6 +42,11 @@ class TargetsController < ApplicationController
   def publish
     publishing = params[:published].to_s != "false"
 
+    if !publishing && @target.permanent?
+      return redirect_to project_path(@project),
+                         alert: "#{@target.name} is permanent and can't be unpublished."
+    end
+
     if publishing && @target.current_build.nil?
       return redirect_to project_path(@project),
                          alert: "Build #{@target.name} before publishing it."
@@ -97,6 +102,11 @@ class TargetsController < ApplicationController
   # Exactly one step deep, deliberately: deeper history is precisely what prune_builds!
   # no longer keeps, and an author who wants an older state rebuilds from source.
   def revert
+    if @target.permanent?
+      return redirect_to project_target_path(@project, @target),
+                         alert: "#{@target.name} is permanent, so its build can't be replaced."
+    end
+
     previous = @target.previous_successful_build
     if previous.nil?
       return redirect_to project_target_path(@project, @target),
@@ -107,6 +117,19 @@ class TargetsController < ApplicationController
     redirect_to project_target_path(@project, @target),
                 notice: "Restored the build from #{previous.created_at.to_fs(:long)}.",
                 status: :see_other
+  end
+
+  # Freezes a published output on the build it serves: see Target#make_permanent!.
+  # Irreversible, which is why it is offered only in the drawer, behind a confirm.
+  def make_permanent
+    unless @target.permanent_eligible?
+      return redirect_to project_target_path(@project, @target),
+                         alert: "Only a published output with a finished, live build can be made permanent."
+    end
+
+    @target.make_permanent!
+    redirect_to project_target_path(@project, @target), status: :see_other,
+                notice: "#{@target.name} is now permanent. Its public link will keep serving this build."
   end
 
   def destroy

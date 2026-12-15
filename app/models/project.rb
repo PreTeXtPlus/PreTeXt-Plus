@@ -160,6 +160,9 @@ class Project < ApplicationRecord
   # because these are denormalized flags, not a change worth a callback chain per row
   # (mirrors Target#sync_from_builds! using update_columns for the same reason).
   after_update :unpublish_targets_if_private, if: :saved_change_to_visibility?
+  # ...which a permanent output promised never to be. Refused rather than escalated: the
+  # author removes those outputs on purpose, or the project stays reachable.
+  validate :permanent_targets_block_private, if: :will_save_change_to_visibility?
   # Collections belong to the previous owner, who no longer owns this project.
   after_update :leave_collections, if: :saved_change_to_user_id?
 
@@ -381,14 +384,15 @@ class Project < ApplicationRecord
     # ProjectBackup sets these again on the copies it means to keep as backups.
     duplicate.backup_of_id = duplicate.backup_tier = duplicate.backed_up_at = nil
     # Carry the target *configuration* but none of its build history, and never the
-    # published flag -- a copy is not entitled to the original's public URLs. All three
+    # published flag or permanence -- a copy is not entitled to the original's public URLs. All three
     # denormalized build pointers have to go: leaving latest_build_id behind (as this
     # once did) points a fresh, build-less target at the *original* project's build --
     # cancel, the log page, and every other build-scoped route then 404 for it, because
     # that build's project_id is the original's, not the copy's.
     targets.each do |target|
       duplicate.targets.build(
-        target.dup.attributes.except("current_build_id", "latest_build_id", "last_built_at", "published")
+        target.dup.attributes.except("current_build_id", "latest_build_id", "last_built_at",
+                                         "published", "permanent_at")
       )
     end
     # Each record is owned directly by its project, so a duplicate needs a
@@ -545,6 +549,13 @@ class Project < ApplicationRecord
 
     def leave_collections
       collection_memberships.destroy_all
+    end
+
+    def permanent_targets_block_private
+      return unless private_visibility?
+      return unless targets.any?(&:permanent?)
+
+      errors.add(:visibility, "can't be Private while this project has permanent outputs. Remove them first")
     end
 
     def unpublish_targets_if_private

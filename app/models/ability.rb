@@ -106,6 +106,15 @@ class Ability
       project.present? && project.editable_by?(user) &&
         project.targets.count < project.user.target_quota
     end
+    # Freezing an output is irreversible and binds the project's visibility for as long as
+    # it exists, so it is the owner's call alone, not a collaborator's. A subscriber
+    # feature, following the OWNER's plan like target_quota. The `cannot` is required for
+    # the same reason as on :create above: :manage would otherwise grant it.
+    cannot :make_permanent, Target
+    can :make_permanent, Target do |target|
+      target.project.user_id == user.id && user.subscribed?
+    end
+
     can :manage, Build, project: { user_id: user.id }
     can :manage, Build, project: { collaborations: { user_id: user.id } }
 

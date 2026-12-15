@@ -4,6 +4,8 @@ module TargetsHelper
   # reader. Color alone never carries it.
   STATE_PILL = {
     current:  [ "Current",     "bg-green-100 text-green-800" ],
+    # Its own color: a frozen output is neither behind nor ahead of anything.
+    permanent: [ "Permanent",  "bg-violet-100 text-violet-800" ],
     # Two orange states, and the difference between them is who the ball is with. Orange
     # rather than amber so neither is mistaken for "Out of date" at a glance, and never
     # red -- there is output either way.
@@ -24,7 +26,7 @@ module TargetsHelper
   }.freeze
 
   STATE_STRIPE = {
-    current: "border-l-green-600", needs_review: "border-l-orange-500",
+    current: "border-l-green-600", permanent: "border-l-violet-600", needs_review: "border-l-orange-500",
     warned: "border-l-orange-400", stale: "border-l-amber-500", building: "border-l-sky-500",
     queued: "border-l-sky-300",
     failed: "border-l-red-500", canceled: "border-l-gray-400", never: "border-l-gray-300"
@@ -156,6 +158,11 @@ module TargetsHelper
       end
 
       return tag.span("Added #{time_ago_in_words(target.created_at)} ago")
+    end
+
+    if target.permanent?
+      return tag.span("Published permanently on #{target.permanent_at.to_date.to_fs(:long)}") +
+        tag.span("Built #{target.last_built_at.to_date.to_fs(:long)}", class: "block text-gray-500")
     end
 
     built = tag.span("Built #{time_ago_in_words(target.last_built_at)} ago")

@@ -179,6 +179,7 @@ Rails.application.routes.draw do
       member do
         patch "publish" => "targets#publish", as: "publish"
         patch "revert" => "targets#revert", as: "revert"
+        patch "make_permanent" => "targets#make_permanent", as: "make_permanent"
       end
       resource :publication_settings, only: [ :edit, :update ] do
         # Validates hand-written XML and previews the file it would make, without saving.
