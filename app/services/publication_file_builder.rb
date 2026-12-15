@@ -20,7 +20,7 @@ class PublicationFileBuilder
   # loads its JavaScript and CSS from the PreTeXt CDN rather than carrying its own copy --
   # except the theme's CSS when an author customizes the theme (see LOCAL_CSS_UNLESS).
   # html/brandlogo: every build gets the PreTeXt.Plus logo, which ProjectArchiveBuilder
-  # writes to DEFAULT_BRANDLOGO. It sits in a directory of its own because assets are
+  # writes to DEFAULT_BRANDLOGO (one of PretextPlusFiles). It sits in a directory of its own because assets are
   # written as bare "<ref>.<ext>" beside it, and a ref cannot hold a "/" -- so no upload,
   # not even one called "icon", can stand in for it. The logo links to
   # DEFAULT_BRANDLOGO_URL. A subscriber's chosen logo and link (the brandlogo and
@@ -33,7 +33,7 @@ class PublicationFileBuilder
   # Not the same thing as Publication::Catalog.applied_defaults, which is also written into
   # every file: those *are* the catalog's to offer, and an author who turns the embed
   # button off overrides one. Anything an author may change belongs there, not here.
-  DEFAULT_BRANDLOGO = "pretext-plus/icon.svg".freeze
+  DEFAULT_BRANDLOGO = PretextPlusFiles.external_path("icon.svg")
   DEFAULT_BRANDLOGO_URL = "https://pretext.plus".freeze
 
   BASE = {

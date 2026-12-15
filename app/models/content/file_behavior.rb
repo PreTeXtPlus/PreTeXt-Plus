@@ -90,7 +90,7 @@ module Content::FileBehavior
   end
 
   # A file's folder is, by convention, an interactive's ref, and a reserved ref's folder
-  # is answered by the app itself in every build (ServesBuildFiles), never from here.
+  # holds the app's own files in every build (PretextPlusFiles), never an author's.
   # Checked against the path directly, since an imported project brings its own paths.
   def path_outside_reserved_folders
     folder = path.to_s.split("/").first

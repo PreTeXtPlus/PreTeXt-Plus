@@ -269,6 +269,9 @@ Every PreTeXt page served out of a build -- published, private preview, or the o
 build-file view -- gets, in `ServesBuildFiles#decorate_pretext_page`:
 
 - `<meta name="generator" content="PreTeXt.Plus">` at the top of `<head>`;
+- `<link rel="icon" href="external/pretext-plus/favicon.svg">` beside it, unless the page
+  already names an icon (PreTeXt writes one when a publication file sets a favicon
+  scheme);
 - a footer just after PreTeXt's own `#ptx-page-footer`: "This document was authored using
   [icon] PreTeXt.Plus", plus the permanence date for a permanent output, and a "Report
   abuse" mailto link to abuse@pretext.plus.

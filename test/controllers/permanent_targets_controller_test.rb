@@ -146,6 +146,7 @@ class PermanentTargetsControllerTest < ActionDispatch::IntegrationTest
     serve_pretext_page
 
     assert_select "head meta[name=generator][content=?]", "PreTeXt.Plus"
+    assert_select "head link[rel=icon][type=?][href=?]", "image/svg+xml", "external/pretext-plus/favicon.svg"
     assert_select "#ptx-page-footer + style + .ptxplus-footer", 1
     assert_select ".ptxplus-footer a[href=?]", "mailto:abuse@pretext.plus", text: "Report abuse"
     assert_select ".ptxplus-footer img[src=?]", "external/pretext-plus/favicon.svg"
@@ -178,6 +179,15 @@ class PermanentTargetsControllerTest < ActionDispatch::IntegrationTest
     assert_equal File.binread(Rails.public_path.join("favicon.svg")), response.body
   end
 
+  test "the brand logo is answered by the app too, for builds made before it was added" do
+    host! "pub.example.com"
+
+    get published_file_url(@project, @target.slug, "external/pretext-plus/icon.svg")
+
+    assert_response :success
+    assert_equal File.binread(Rails.public_path.join("icon.svg")), response.body
+  end
+
   test "the favicon is only served where the build itself would be" do
     @target.update!(published: false)
     host! "pub.example.com"
@@ -185,6 +195,19 @@ class PermanentTargetsControllerTest < ActionDispatch::IntegrationTest
     get published_file_url(@project, @target.slug, "external/pretext-plus/favicon.svg")
 
     assert_response :not_found
+  end
+
+  test "a page that names its own icon keeps it" do
+    page = PRETEXT_PAGE.sub("<title>", '<link rel="icon" type="image/png" href="external/favicon/favicon-32x32.png"><title>')
+    @build.build_files.find_by!(relative_path: "index.html").blob
+          .attach(io: StringIO.new(page), filename: "index.html", content_type: "text/html")
+    host! "pub.example.com"
+
+    get published_file_url(@project, @target.slug, "index.html")
+
+    assert_select "head link[rel=icon]", 1
+    assert_select "head link[rel=icon][href=?]", "external/favicon/favicon-32x32.png"
+    assert_select "head meta[name=generator]"
   end
 
   test "a permanent output's footer dates the freeze" do

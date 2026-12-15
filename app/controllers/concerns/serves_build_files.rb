@@ -26,13 +26,10 @@ module ServesBuildFiles
   # also how a page is recognized as PreTeXt output at all.
   PTX_FOOTER_OPEN = /<div\b[^>]*\bid=["']ptx-page-footer["'][^>]*>/i
   DIV_TAG = %r{<(/?)div\b[^>]*>}i
+  # Any icon the page already declares -- PreTeXt writes one when a publication file sets
+  # a favicon scheme -- which the app's own then leaves alone.
+  ICON_LINK = /<link\b[^>]*\brel=["']?[^"'>]*\bicon\b/i
 
-  # The footer's icon, served from inside every build's own URL space so the footer can
-  # reference it relatively -- the same page works on the published origin, a preview,
-  # or the owner's view without knowing which. Under external/, where PreTeXt already
-  # keeps assets it didn't generate, in a folder no author's build would name. Answered
-  # ahead of the build's own files, so it can't be shadowed.
-  PRETEXT_PLUS_FAVICON_PATH = "external/pretext-plus/favicon.svg"
 
   private
 
@@ -47,7 +44,12 @@ module ServesBuildFiles
     # `permanent_since` is the date a public target was frozen (Target#permanent_at),
     # which the PreTeXt.Plus footer states.
     def serve_build_file(build, relative_path, disposition: "inline", manage_url: nil, permanent_since: nil)
-      return serve_pretext_plus_favicon if relative_path == PRETEXT_PLUS_FAVICON_PATH
+      # The app's own files (PretextPlusFiles), answered ahead of the build's: a build
+      # older than one of them lacks it, and a page refers to them relatively -- the same
+      # page works published, previewed, or in the owner's view without knowing which.
+      if (own = PretextPlusFiles.at_served_path(relative_path))
+        return serve_pretext_plus_file(own)
+      end
 
       file_data = cached_file_data(build, relative_path)
       raise ActiveRecord::RecordNotFound unless file_data
@@ -64,20 +66,26 @@ module ServesBuildFiles
       end
     end
 
-    # The PreTeXt.Plus attribution, and a generator meta saying the same to machines, on
-    # every PreTeXt page we serve -- published, previewed, or opened by the owner. Any
+    # The PreTeXt.Plus attribution, a generator meta saying the same to machines, and the
+    # PreTeXt.Plus favicon where the page names no icon of its own, on every PreTeXt page
+    # we serve -- published, previewed, or opened by the owner. Any
     # other HTML (no PreTeXt footer) is passed through untouched.
     #
     # Only pages at the build's root: PreTeXt writes its pages there, flat, so anything
     # in a subfolder is something else (generated or author-supplied) and is left alone.
-    # That is also what lets the footer reference its icon by a plain relative path.
+    # That is also what lets the footer and favicon reference the icon by a plain
+    # relative path.
     # Judged by the path as requested, since that is what relative links resolve against.
     def decorate_pretext_page(html, relative_path, permanent_since: nil)
       html = html.b
       return html if relative_path.to_s.include?("/")
       return html unless html.match?(PTX_FOOTER_OPEN)
 
-      html = insert_after_open_tag(html, HEAD_OPEN, '<meta name="generator" content="PreTeXt.Plus">')
+      head = +'<meta name="generator" content="PreTeXt.Plus">'
+      unless html.match?(ICON_LINK)
+        head << %(<link rel="icon" type="image/svg+xml" href="#{PretextPlusFiles.served_path("favicon.svg")}">)
+      end
+      html = insert_after_open_tag(html, HEAD_OPEN, head)
       insert_after_element(html, PTX_FOOTER_OPEN, pretext_plus_footer(permanent_since))
     end
 
@@ -98,16 +106,16 @@ module ServesBuildFiles
         "</style>" \
         '<div class="ptxplus-footer">' \
         "<p style=\"margin:0\">This document was authored using " \
-        "<a href=\"#{h.(app_root)}\"><img src=\"#{PRETEXT_PLUS_FAVICON_PATH}\" alt=\"\">PreTeXt.Plus</a>" \
+        "<a href=\"#{h.(app_root)}\"><img src=\"#{PretextPlusFiles.served_path("favicon.svg")}\" alt=\"\">PreTeXt.Plus</a>" \
         "#{h.(permanence)}.</p>" \
         '<p style="margin:0"><a href="mailto:abuse@pretext.plus">Report abuse</a></p>' \
         "</div>"
     end
 
-    # Public, cacheable, and the same bytes for every build: the app's own favicon.
-    def serve_pretext_plus_favicon
+    # Public, cacheable, and the same bytes for every build.
+    def serve_pretext_plus_file(name)
       expires_in 1.day, public: true
-      send_file Rails.public_path.join("favicon.svg"), type: "image/svg+xml", disposition: "inline"
+      send_file PretextPlusFiles.public_file(name), disposition: "inline"
     end
 
     # A fixed banner survives whatever CSS the built page ships, so a private preview can
