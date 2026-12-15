@@ -1304,8 +1304,8 @@ const EditorsInner = (props: EditorsInnerProps) => {
     }
   };
 
-  // Switch a converted division and its backup (or any two divisions): each
-  // takes the other's body, format, title and attributes, and keeps its own
+  // Switch an unplaced division in for a placed one of the same type (a
+  // conversion's backup, or an alternative version): each takes the other's body, format, title and attributes, and keeps its own
   // xml:id, type and place, so the document's structure is untouched and the
   // root can be switched like any other division. Swapping again switches
   // back. Children are placed by the bodies, so a child added to one version
@@ -3055,9 +3055,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const handleConvertToPretext = () => {
     if (!activeDivision || !divisionConvertedPretext) return;
     // Keep the original (still in its own source format) as an unplaced
-    // backup, `<id>-backup`. The name is what links the two: the settings
-    // drawer offers to swap their content back (`backupSwapPartners`), which
-    // works for the root too, since nothing is moved in the document.
+    // backup, `<id>-backup`. Like any unplaced division of the same type, the
+    // settings drawer offers to swap its content back in (`swapPartners`,
+    // which lists it first), and that works for the root too, since nothing
+    // is moved in the document.
     const copyId = backupXmlId(
       activeDivision.xmlId,
       new Set(divisions.map((d) => d.xmlId)),

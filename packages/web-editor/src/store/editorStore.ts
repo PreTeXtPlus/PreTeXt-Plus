@@ -382,8 +382,8 @@ export interface EditorCallbacks {
   /**
    * Exchange two divisions' content — body, source format, title and
    * attributes — leaving each its xml:id, type and place in the document.
-   * How a converted division and its backup are switched (see
-   * `backupSwapPartners`).
+   * How an unplaced division is switched in for a placed one of the same
+   * type, a conversion's backup included (see `swapPartners`).
    */
   swapDivisionContents?: (aXmlId: string, bXmlId: string) => void;
   /** Emit a content change for a specific division (edit or structural reorder). */

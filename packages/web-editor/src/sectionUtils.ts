@@ -2400,6 +2400,37 @@ export function getOrphanRoots(
   return orphans.filter((d) => !referenced.has(d.xmlId));
 }
 
+/**
+ * Every division the document does not reach, as one flat list: each
+ * dangling subtree's head followed by the unreached divisions under it, depth
+ * first, so a division and what it holds stay together. A division the
+ * document does reach is never listed, even under an unreached one that also
+ * places it. Divisions that only place each other (no head) come last.
+ */
+export function getUnusedDivisions(
+  divisions: Division[],
+  rootXmlId: string,
+  options: TreeOptions = {},
+): Division[] {
+  const orphans = getOrphanedDivisions(divisions, rootXmlId, options);
+  const orphanIds = new Set(orphans.map((d) => d.xmlId));
+  const listed = new Set<string>();
+  const out: Division[] = [];
+  const add = (d: Division) => {
+    if (listed.has(d.xmlId)) return;
+    listed.add(d.xmlId);
+    out.push(d);
+  };
+  for (const head of getOrphanRoots(divisions, rootXmlId, options)) {
+    add(head);
+    for (const node of buildDivisionTree(divisions, head.xmlId, options)) {
+      if (orphanIds.has(node.division.xmlId)) add(node.division);
+    }
+  }
+  for (const d of orphans) add(d);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // A division's element: split out of source, and wrapped back around it
 // ---------------------------------------------------------------------------
