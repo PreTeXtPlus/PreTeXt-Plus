@@ -11,7 +11,8 @@
  */
 import type { Exercise } from "./types/editor";
 import type { Division } from "./types/sections";
-import { parseExerciseRefs } from "./sectionUtils";
+import { parseExercisePlacements, type ExercisePlacementTag } from "./sectionUtils";
+import { isInteractive } from "./interactives";
 
 /**
  * The reconciliation state of one exercise reference:
@@ -28,6 +29,8 @@ export interface ExerciseRow {
   exercise?: Exercise;
   /** Whether a `<plus:exercise ref/>` placeholder for this row exists in source. */
   inDocument: boolean;
+  /** The tags the document places it under, each once, in document order. */
+  placedAs: ExercisePlacementTag[];
   status: ExerciseStatus;
 }
 
@@ -47,17 +50,25 @@ export function buildProjectExerciseView(
   const rows: ExerciseRow[] = [];
   const seen = new Set<string>();
 
+  const rowsByRef = new Map<string, ExerciseRow>();
   for (const division of divisions ?? []) {
-    for (const { ref } of parseExerciseRefs(division.source, division.sourceFormat)) {
-      if (seen.has(ref)) continue;
+    for (const { ref, tag } of parseExercisePlacements(division.source, division.sourceFormat)) {
+      const placed = rowsByRef.get(ref);
+      if (placed) {
+        if (!placed.placedAs.includes(tag)) placed.placedAs.push(tag);
+        continue;
+      }
       seen.add(ref);
       const exercise = findExercise(ref);
-      rows.push({
+      const row: ExerciseRow = {
         ref,
         exercise,
         inDocument: true,
+        placedAs: [tag],
         status: exercise ? "linked" : "unlinked",
-      });
+      };
+      rowsByRef.set(ref, row);
+      rows.push(row);
     }
   }
 
@@ -69,9 +80,40 @@ export function buildProjectExerciseView(
       ref: exercise.ref,
       exercise,
       inDocument: false,
+      placedAs: [],
       status: "unused",
     });
   }
 
   return rows;
 }
+
+/**
+ * The explorer's two lists over the one pool: the exercises, and the
+ * interactives (see `src/interactives/`).
+ */
+export type ExerciseRowGroup = "exercises" | "interactives";
+
+/**
+ * Whether a row belongs in a list. An interactive is always among the
+ * interactives, and among the exercises too when the document places it as one
+ * (a Doenet activity under `<plus:exercise>` or a project-like): to the reader
+ * that placement *is* an exercise. A placeholder with no record behind it is
+ * listed by what it asks for: a bare `<plus:interactive>` is a missing
+ * interactive, anything else a missing exercise.
+ */
+export function exerciseRowInGroup(row: ExerciseRow, group: ExerciseRowGroup): boolean {
+  const bareOnly = row.placedAs.length > 0 && row.placedAs.every((tag) => tag === "interactive");
+  const wrapped = row.placedAs.some((tag) => tag !== "interactive");
+  if (!row.exercise) return group === "interactives" ? bareOnly : !bareOnly;
+  if (!isInteractive(row.exercise)) return group === "exercises";
+  return group === "interactives" || wrapped;
+}
+
+/** {@link buildProjectExerciseView}, narrowed to one explorer list. */
+export const buildExerciseGroupView = (
+  divisions: Division[] | undefined,
+  projectExercises: Exercise[] | undefined,
+  group: ExerciseRowGroup,
+): ExerciseRow[] =>
+  buildProjectExerciseView(divisions, projectExercises).filter((row) => exerciseRowInGroup(row, group));

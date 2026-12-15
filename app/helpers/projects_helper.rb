@@ -53,7 +53,8 @@ module ProjectsHelper
     "division" => "Division",
     "asset" => "Image",
     "snippet" => "Snippet",
-    "exercise" => "Exercise"
+    "exercise" => "Exercise",
+    "file" => "File"
   }.freeze
 
   # One line for an entry of Project#projection_issues, in the author's words:
