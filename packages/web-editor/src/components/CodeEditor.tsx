@@ -1247,7 +1247,7 @@ const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(({
               className={CONVERT_BUTTON_CLASSES}
               onClick={onConvertToPretext}
               disabled={canConvertToPretext === false}
-              title="Make a PreTeXt copy of this division (the original is kept)"
+              title="Convert this division to PreTeXt (the original is kept as a backup)"
             >
               Convert to PreTeXt
             </button>
