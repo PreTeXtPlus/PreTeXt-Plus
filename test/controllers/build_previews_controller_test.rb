@@ -6,7 +6,7 @@ require "test_helper"
 class BuildPreviewsControllerTest < ActionDispatch::IntegrationTest
   setup do
     @build = builds(:two)
-    attach(@build, "index.html", "<html><body><h1>Chapter One</h1></body></html>")
+    attach(@build, "index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>")
     Rails.cache.clear
 
     host! "pub.example.com"

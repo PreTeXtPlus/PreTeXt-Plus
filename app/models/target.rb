@@ -70,6 +70,10 @@ class Target < ApplicationRecord
   # -- the confirm dialog in the view is what gives the author a chance to back out first.
   after_update :unlist_project_if_needed, if: :saved_change_to_published?
 
+  # Permanence is a promise made to whoever holds the public link, so nothing that
+  # writes through the model may walk it back -- not the controller, not a console.
+  validate :permanent_is_final, on: :update
+
   default_scope { order(:position, :created_at) }
 
   # The four statuses that mean "the build server still owes us an answer". Authors do
@@ -169,6 +173,31 @@ class Target < ApplicationRecord
     current_build.present? && current_build.created_at < project.source_updated_at
   end
 
+  # Frozen by the author: published for good, serving the one build it had when it was
+  # frozen. Never rebuilt, restored, unpublished or reconfigured -- only removed. See
+  # make_permanent! and docs/build-targets.md.
+  def permanent?
+    permanent_at.present?
+  end
+
+  # Whether there is a settled, live, public build to freeze. Not while a build is in
+  # flight -- it would land after the freeze and either be refused or replace what the
+  # author meant to keep -- and not while a flagged build waits on the author, since
+  # that is an open question about which build readers should see.
+  def permanent_eligible?
+    !permanent? && published? && current_build.present? && !cancelable? && state != :needs_review
+  end
+
+  # Freezes this output on its live build and drops every other build: nothing can ever
+  # be restored or previewed from them again, so they are only storage.
+  def make_permanent!
+    transaction do
+      update!(permanent_at: Time.current)
+      builds.where.not(id: current_build_id).destroy_all
+    end
+    broadcast_row
+  end
+
   # The single state a row displays. Describes the most recent *attempt*; what readers
   # currently see is `current_build`, and the two are deliberately independent -- a
   # failed rebuild leaves a published target serving its last good build, and the UI has
@@ -177,6 +206,9 @@ class Target < ApplicationRecord
   # Reads only denormalized columns and the two belongs_to pointers, so a page rendering
   # many targets costs a fixed number of queries.
   def state
+    # First, because nothing below can change any more: the source moving on is not
+    # "out of date" for an output whose point is that it doesn't follow it.
+    return :permanent if permanent?
     return :never if latest_build.nil?
     return :queued if latest_build.queued?
     return :building if building?
@@ -358,7 +390,7 @@ class Target < ApplicationRecord
       base = slug_base
       suffix = 2
       self.slug = base
-      while project&.targets&.exists?(slug: slug)
+      while RESERVED_REFS.include?(slug) || project&.targets&.exists?(slug: slug)
         self.slug = "#{base}-#{suffix}"
         suffix += 1
       end
@@ -373,6 +405,13 @@ class Target < ApplicationRecord
       return candidate if candidate.match?(/\A[a-z]/)
 
       [ kind.to_s.parameterize.presence || "target", candidate.presence ].compact.join("-")
+    end
+
+    def permanent_is_final
+      return unless permanent_at_was.present?
+
+      errors.add(:base, "A permanent output can't be made impermanent") if permanent_at.blank?
+      errors.add(:base, "A permanent output can't be unpublished") unless published?
     end
 
     def unlist_project_if_needed

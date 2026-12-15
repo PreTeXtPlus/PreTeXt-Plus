@@ -237,6 +237,54 @@ Cancelling races a build that was already finishing, so the guards in
 (`return if build.success? || build.canceled?`) are what stop a canceled build from importing
 its output over the top of what is published.
 
+### Permanent outputs
+
+A published output can be frozen on the build it serves, for citing or archiving
+(`targets#make_permanent`, the drawer's "Make permanent"). `targets.permanent_at` is both
+the flag and the date readers are shown.
+
+- **Who:** the project owner, and only while subscribed (`Ability`, `:make_permanent`).
+  Collaborators can't: it is irreversible and binds the project's visibility.
+- **When:** published, with a live build, nothing in flight and nothing awaiting review
+  (`Target#permanent_eligible?`).
+- **What it does:** deletes every build but the live one (`Target#make_permanent!`), and
+  from then on the target's `state` is `:permanent` — never `:stale`, never a bulk-build
+  candidate.
+- **What it refuses, in the models rather than only the UI:** new builds
+  (`Build#target_not_permanent`), deleting the live build — so "Restore previous build" too
+  (`Build#keep_permanent_build`) — unpublishing or clearing `permanent_at`
+  (`Target#permanent_is_final`), and making the project Private
+  (`Project#permanent_targets_block_private`). Build settings are refused in
+  `PublicationSettingsController`. Removing the whole output (or project) still works and
+  cascades.
+- **What readers see:** the PreTeXt.Plus footer (below) gains "and permanently published
+  on <date>", from the `permanent_at` that `PublishedController` passes to
+  `ServesBuildFiles#serve_build_file`.
+- **Copies** (`Project#full_dup`) do not inherit permanence, as they don't inherit
+  `published`.
+
+### The PreTeXt.Plus footer
+
+Every PreTeXt page served out of a build -- published, private preview, or the owner's
+build-file view -- gets, in `ServesBuildFiles#decorate_pretext_page`:
+
+- `<meta name="generator" content="PreTeXt.Plus">` at the top of `<head>`;
+- `<link rel="icon" href="external/pretext-plus/favicon.svg">` beside it, unless the page
+  already names an icon (PreTeXt writes one when a publication file sets a favicon
+  scheme);
+- a footer just after PreTeXt's own `#ptx-page-footer`: "This document was authored using
+  [icon] PreTeXt.Plus", plus the permanence date for a permanent output, and a "Report
+  abuse" mailto link to abuse@pretext.plus.
+
+A page counts as PreTeXt output when it has `#ptx-page-footer` (every page template in
+pretext-html.xsl emits one) and sits at the build's root, where PreTeXt writes its pages;
+other HTML, and anything in a subfolder, is served byte-for-byte. The footer's icon is
+referenced relatively, at `external/pretext-plus/favicon.svg` inside the build's own URL space, which
+`serve_build_file` answers with `public/favicon.svg` ahead of the build's files -- so the
+same reference works published, previewed, or in the owner's view. Both this and the private
+preview banner are spliced into the raw bytes rather than parsed and re-serialized, since
+every public page view pays for it.
+
 ### Where the log comes from
 
 The build server sends **no `log` key**. `notify.py`'s `_build_payload` carries `log_tail`

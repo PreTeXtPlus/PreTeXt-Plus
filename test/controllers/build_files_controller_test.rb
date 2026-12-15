@@ -32,7 +32,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   # session is, so the page is not in this response at all: only a redirect to the
   # published origin, carrying a token that stands in for the session just checked.
   test "html is handed to the published origin, never rendered on this one" do
-    attach("index.html", "<h1>Chapter One</h1><script>window.authored = true</script>", "text/html")
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1><script>window.authored = true</script></body></html>", "text/html")
 
     get build_file_url(@build, "index.html")
 
@@ -51,7 +51,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a page deeper in the site keeps its path, so its relative links still resolve" do
-    attach("chapters/one.html", "<h1>Chapter One</h1>", "text/html")
+    attach("chapters/one.html", "<html><head></head><body><h1>Chapter One</h1></body></html>", "text/html")
 
     get build_file_url(@build, "chapters/one.html")
 
@@ -64,7 +64,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   # carries no such indication -- so it has to say so, in case the tab is shared or
   # revisited later once the build is stale or the target is unpublished.
   test "html served privately carries a banner marking it a preview" do
-    attach("index.html", "<html><body><h1>Chapter One</h1></body></html>", "text/html")
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>", "text/html")
 
     preview "index.html"
 
@@ -73,21 +73,24 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
     assert_match "This private preview", response.body
   end
 
-  # Build output is not guaranteed to be a full document -- see the fixture above, which
-  # has no <body> at all -- so the banner has to land somewhere even then.
-  test "the private preview banner still appears on a bodyless fragment" do
-    attach("index.html", "<h1>Chapter One</h1>", "text/html")
+  # The attribution is on every PreTeXt page served, not only public ones, and sits
+  # alongside the preview banner rather than replacing it.
+  test "a private preview of a PreTeXt page carries both the banner and the footer" do
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1>" \
+                         '<div id="ptx-page-footer" class="ptx-page-footer"></div></body></html>', "text/html")
 
     preview "index.html"
 
     assert_response :success
     assert_match "This private preview", response.body
+    assert_match "This document was authored using", response.body
+    assert_no_match "permanently published", response.body
   end
 
   # Development configures no published origin (Codespaces forwards exactly one host),
   # so there the page is served in place, as the public routes are.
   test "with no published origin configured, html is served in place" do
-    attach("index.html", "<html><body><h1>Chapter One</h1></body></html>", "text/html")
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>", "text/html")
     configured = Rails.application.config.x.published_url_options
     Rails.application.config.x.published_url_options = nil
 
@@ -117,7 +120,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   # An html artifact -- a reveal.js deck, or a page inside a package -- must still
   # download when asked, rather than taking the inline branch.
   test "attachment wins over the inline path for html" do
-    attach("deck.html", "<h1>Slides</h1>", "text/html")
+    attach("deck.html", "<html><head></head><body><h1>Slides</h1></body></html>", "text/html")
 
     get build_file_url(@build, "deck.html", disposition: "attachment")
     assert_response :redirect
@@ -131,7 +134,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   # The parameter selects between two fixed behaviours and is never passed through, so it
   # cannot be used to talk the app into an unexpected content type or disposition.
   test "an unrecognized disposition falls back to how the file is normally served" do
-    attach("index.html", "<h1>Chapter One</h1>", "text/html")
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>", "text/html")
 
     preview "index.html", disposition: "inline; filename=evil"
 
@@ -161,7 +164,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a build's files stay login-only even when the target is published" do
-    attach("index.html", "<h1>Chapter One</h1>", "text/html")
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>", "text/html")
     targets(:two_web).update!(published: true)
     sign_out @user
 
@@ -176,7 +179,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   # it would let any account open any published build here, and it issues links that
   # outlive an unpublish by the life of their token.
   test "a published build is still not open to an account outside the project" do
-    attach("index.html", "<h1>Chapter One</h1>", "text/html")
+    attach("index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>", "text/html")
     targets(:two_web).update!(published: true)
     sign_out @user
     sign_in users(:one)
@@ -193,7 +196,7 @@ class BuildFilesControllerTest < ActionDispatch::IntegrationTest
   test "a collaborator can preview the project's builds" do
     build = builds(:one) # project one, which user two collaborates on
     file = build.build_files.find_or_create_by!(relative_path: "index.html")
-    file.blob.attach(io: StringIO.new("<h1>Shared Chapter</h1>"), filename: "index.html", content_type: "text/html")
+    file.blob.attach(io: StringIO.new("<html><head></head><body><h1>Shared Chapter</h1></body></html>"), filename: "index.html", content_type: "text/html")
 
     get build_file_url(build, "index.html")
     assert_response :found

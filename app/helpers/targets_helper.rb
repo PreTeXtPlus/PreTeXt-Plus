@@ -4,6 +4,8 @@ module TargetsHelper
   # reader. Color alone never carries it.
   STATE_PILL = {
     current:  [ "Current",     "bg-green-100 text-green-800" ],
+    # Its own color: a frozen output is neither behind nor ahead of anything.
+    permanent: [ "Permanent",  "bg-violet-100 text-violet-800" ],
     # Two orange states, and the difference between them is who the ball is with. Orange
     # rather than amber so neither is mistaken for "Out of date" at a glance, and never
     # red -- there is output either way.
@@ -24,7 +26,7 @@ module TargetsHelper
   }.freeze
 
   STATE_STRIPE = {
-    current: "border-l-green-600", needs_review: "border-l-orange-500",
+    current: "border-l-green-600", permanent: "border-l-violet-600", needs_review: "border-l-orange-500",
     warned: "border-l-orange-400", stale: "border-l-amber-500", building: "border-l-sky-500",
     queued: "border-l-sky-300",
     failed: "border-l-red-500", canceled: "border-l-gray-400", never: "border-l-gray-300"
@@ -75,6 +77,23 @@ module TargetsHelper
     return {} if reasons.empty?
 
     { turbo_confirm: reasons.push("Continue?").join(" ") }
+  end
+
+  # The one confirm both "Make permanent" buttons (row and drawer) carry: everything the
+  # author gives up, since none of it can be taken back.
+  def make_permanent_confirm(target)
+    "Make #{target.name} permanent? Its public link will serve the build from " \
+      "#{target.last_built_at.to_fs(:long)} for good. It can't be rebuilt, unpublished or " \
+      "undone (only removed), older builds are deleted, and this project can't be made " \
+      "Private while it exists."
+  end
+
+  # Whether a dashboard row offers "Make permanent". The row is re-rendered by a broadcast
+  # with no session (see _target.html.erb), so this can only ask what holds for every
+  # viewer -- the owner's plan, not who is looking. A collaborator sees the button too,
+  # and Ability turns them away; the drawer, which has a session, uses can? instead.
+  def offer_make_permanent_on_row?(target)
+    target.permanent_eligible? && target.project.user.subscribed?
   end
 
   def target_state_pill(state)
@@ -156,6 +175,11 @@ module TargetsHelper
       end
 
       return tag.span("Added #{time_ago_in_words(target.created_at)} ago")
+    end
+
+    if target.permanent?
+      return tag.span("Published permanently on #{target.permanent_at.to_date.to_fs(:long)}") +
+        tag.span("Built #{target.last_built_at.to_date.to_fs(:long)}", class: "block text-gray-500")
     end
 
     built = tag.span("Built #{time_ago_in_words(target.last_built_at)} ago")

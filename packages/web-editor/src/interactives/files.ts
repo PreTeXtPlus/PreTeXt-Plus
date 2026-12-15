@@ -84,6 +84,17 @@ export function filePathProblem(path: string): string | null {
   return null;
 }
 
+/**
+ * Why `name` — what an author typed, before `sanitizeFileName` — cannot name a
+ * file, or null when it can. A name is never a path: the folder is the
+ * interactive's, and the editor puts it there, so a `/` is refused outright
+ * rather than quietly turned into `-`.
+ */
+export function fileNameProblem(name: string): string | null {
+  if (name.includes("/")) return "A file name can't contain /.";
+  return filePathProblem(sanitizeFileName(name));
+}
+
 /** A name a file can have, from one it was uploaded or typed with: `My Script (2).js` → `My-Script-2.js`. */
 export function sanitizeFileName(name: string): string {
   return name
@@ -93,6 +104,18 @@ export function sanitizeFileName(name: string): string {
     .replace(/^[-.]+|-+$/g, "")
     .replace(/-\./g, ".");
 }
+
+/**
+ * The path a file named `name` is stored at in `folder` (with its trailing
+ * slash, or "" for none). The one place a typed or uploaded name becomes a
+ * path, so a name is always sanitized first and never carries a `/` of its
+ * own — whatever a form let through, the folder is the only one there is.
+ * Empty when nothing of the name survives.
+ */
+export const filePathInFolder = (folder: string, name: string): string => {
+  const cleaned = sanitizeFileName(name);
+  return cleaned ? `${folder}${cleaned}` : "";
+};
 
 /** `path`, or with `-2`, `-3`, … before its extension until no file has it. */
 export function uniqueFilePath(path: string, taken: ReadonlySet<string>): string {

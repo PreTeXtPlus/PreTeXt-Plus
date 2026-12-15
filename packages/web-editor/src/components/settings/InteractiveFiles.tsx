@@ -1,7 +1,14 @@
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import clsx from "clsx";
 import type { ProjectFile } from "../../types/editor";
-import { fileName, filePathProblem, filesOfInteractive, isTextFilePath, sanitizeFileName } from "../../interactives";
+import {
+  fileName,
+  fileNameProblem,
+  filePathProblem,
+  filesOfInteractive,
+  isTextFilePath,
+  sanitizeFileName,
+} from "../../interactives";
 import { useEditorStore } from "../../store/hooks";
 import { FIELD_CONTROL_CLASSES, SettingsButton, SettingsNote } from "./settingsUi";
 
@@ -64,8 +71,8 @@ const InteractiveFiles = ({
 
   const addNamed = () => {
     if (!actions) return;
+    const problem = fileNameProblem(newName);
     const name = sanitizeFileName(newName);
-    const problem = filePathProblem(name);
     if (problem) {
       setError(problem);
       return;

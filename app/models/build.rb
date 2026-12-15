@@ -92,6 +92,11 @@ class Build < ApplicationRecord
   ANSI_ESCAPE = /\e\[[0-9;:?]*[ -\/]*[@-~]|\e\][^\a\e]*(?:\a|\e\\)?/
 
   before_validation :inherit_project_from_target
+  validate :target_not_permanent, on: :create
+  # The build a permanent target serves is the one thing its public link promises.
+  # Removing the whole output (destroyed_by_association) is still allowed; picking off
+  # its build -- which is what deleting a build or "Restore previous build" does -- is not.
+  before_destroy :keep_permanent_build, unless: :destroyed_by_association
   after_create :sync_target
   after_destroy :sync_target
 
@@ -199,6 +204,21 @@ class Build < ApplicationRecord
 
     def inherit_project_from_target
       self.project ||= target&.project
+    end
+
+    def target_not_permanent
+      errors.add(:base, "#{target.name} is permanent and can't be rebuilt") if target&.permanent?
+    end
+
+    def permanent_build?
+      target&.permanent? && target.current_build_id == id
+    end
+
+    def keep_permanent_build
+      return unless permanent_build?
+
+      errors.add(:base, "The build a permanent output serves can't be deleted")
+      throw :abort
     end
 
     def sync_target

@@ -374,7 +374,7 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     build = target.builds.create!
     build.mark!(:success)
     build.build_files.create!(relative_path: "index.html")
-      .blob.attach(io: StringIO.new("<h1>published</h1>"), filename: "index.html", content_type: "text/html")
+      .blob.attach(io: StringIO.new("<html><head></head><body><h1>published</h1></body></html>"), filename: "index.html", content_type: "text/html")
     target.update!(published: true)
 
     get share_project_url(@project)
