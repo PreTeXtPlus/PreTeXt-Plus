@@ -440,7 +440,7 @@ const CodeEditorMenu: React.FC<CodeEditorMenuProps> = ({
             key: "convert-to-pretext",
             label: "Convert to PreTeXt",
             title:
-              "Make a PreTeXt copy of this division (the original is kept)",
+              "Convert this division to PreTeXt (the original is kept as a backup)",
             disabled: canConvertToPretext === false,
             onSelect: onConvertToPretext,
           } as MenuEntry,

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  backupSwapPartners,
+  backupXmlId,
   canAddChildDivision,
   divisionActionEntries,
   findDivisionPlacement,
@@ -101,5 +103,49 @@ describe("divisionActionEntries", () => {
     expect(h.unplace).toHaveBeenCalledWith("sec", "doc");
     expect(h.remove).toHaveBeenCalledWith(sec, "doc");
     expect(entries.find((a) => a.label === "Delete from project")!.danger).toBe(true);
+  });
+});
+
+describe("conversion backups", () => {
+  // doc was converted (doc-backup), and so was sec, twice (sec-backup,
+  // sec-backup-2). A placed division that merely ends in -backup is not one.
+  const withBackups: Division[] = [
+    division("doc", "article", '<plus:section ref="sec"/><plus:section ref="notes-backup"/>'),
+    division("sec", "section", "<p>converted</p>"),
+    division("notes", "section", "<p>notes</p>"),
+    division("notes-backup", "section", "<p>placed, so not a backup</p>"),
+    division("doc-backup", "article", '<plus:section ref="sec"/>'),
+    division("sec-backup", "section", "<p>first</p>"),
+    division("sec-backup-2", "section", "<p>second</p>"),
+    division("gone-backup", "section", "<p>its original was deleted</p>"),
+  ];
+  const partners = (xmlId: string) =>
+    backupSwapPartners(
+      withBackups,
+      "doc",
+      withBackups.find((d) => d.xmlId === xmlId)!,
+    ).map((d) => d.xmlId);
+
+  it("names a backup after its division, numbering past any taken", () => {
+    expect(backupXmlId("sec", new Set(["sec"]))).toBe("sec-backup");
+    expect(backupXmlId("sec", new Set(["sec-backup", "sec-backup-2"]))).toBe(
+      "sec-backup-3",
+    );
+  });
+
+  it("pairs the root with its backup, both ways", () => {
+    expect(partners("doc")).toEqual(["doc-backup"]);
+    expect(partners("doc-backup")).toEqual(["doc"]);
+  });
+
+  it("offers a division each of its backups", () => {
+    expect(partners("sec")).toEqual(["sec-backup", "sec-backup-2"]);
+    expect(partners("sec-backup-2")).toEqual(["sec"]);
+  });
+
+  it("does not treat a placed division, or one with no original, as a backup", () => {
+    expect(partners("notes")).toEqual([]);
+    expect(partners("notes-backup")).toEqual([]);
+    expect(partners("gone-backup")).toEqual([]);
   });
 });

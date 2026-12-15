@@ -375,6 +375,13 @@ export interface EditorCallbacks {
   createDivision: (parentXmlId: string | null, draft: EditDraft) => void;
   removeDivision: (id: string) => void;
   updateDivision: (id: string, changes: DivisionChanges) => void;
+  /**
+   * Exchange two divisions' content — body, source format, title and
+   * attributes — leaving each its xml:id, type and place in the document.
+   * How a converted division and its backup are switched (see
+   * `backupSwapPartners`).
+   */
+  swapDivisionContents?: (aXmlId: string, bXmlId: string) => void;
   /** Emit a content change for a specific division (edit or structural reorder). */
   divisionContentChange: (xmlId: string, content: string) => void;
   handleDivisionContentChange: (content: string | undefined) => void;
@@ -621,6 +628,8 @@ export interface EditorStoreState {
   addSection: (parentXmlId: string | null) => void;
   removeSection: (id: string) => void;
   updateSection: (id: string, changes: DivisionChanges) => void;
+  /** Exchange two divisions' content (see `EditorCallbacks.swapDivisionContents`). */
+  swapDivisionContents: (aXmlId: string, bXmlId: string) => void;
   /** Update a parent division's content after a structural DnD change. */
   divisionContentChange: (xmlId: string, content: string) => void;
 
@@ -1153,6 +1162,8 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
     addSection: (parentXmlId) => bag.cbs.addDivision(parentXmlId),
     removeSection: (id) => bag.cbs.removeDivision(id),
     updateSection: (id, changes) => bag.cbs.updateDivision(id, changes),
+    swapDivisionContents: (aXmlId, bXmlId) =>
+      bag.cbs.swapDivisionContents?.(aXmlId, bXmlId),
     divisionContentChange: (xmlId, content) =>
       bag.cbs.divisionContentChange?.(xmlId, content),
 

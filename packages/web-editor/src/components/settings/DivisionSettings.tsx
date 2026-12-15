@@ -10,6 +10,7 @@ import {
 } from "../toc/types";
 import { useDivisionActions } from "../toc/useDivisionActions";
 import {
+  backupSwapPartners,
   divisionActionEntries,
   findDivisionPlacement,
 } from "../toc/divisionActions";
@@ -41,6 +42,7 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
   );
   const canDuplicate = useEditorStore((s) => s.duplicateSupport.division);
   const startDuplicate = useEditorStore((s) => s.startDuplicate);
+  const swapDivisionContents = useEditorStore((s) => s.swapDivisionContents);
   const {
     divisions,
     rootDivision,
@@ -92,7 +94,24 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
         },
       ]
       : [];
+  // A converted division and the backup its conversion kept, either way
+  // round: swapping exchanges their content, so the author can switch back
+  // (and forth again, to compare) — the root included.
+  const swapPartners = backupSwapPartners(
+    divisions ?? [],
+    rootDivision?.xmlId ?? null,
+    division,
+  );
+  const backupOf = placement.kind === "unplaced" ? swapPartners[0] : undefined;
+  const swaps = swapPartners.map((partner) => ({
+    label:
+      partner === backupOf
+        ? `Swap with "${partner.xmlId}"`
+        : `Swap with backup "${partner.xmlId}"`,
+    onClick: () => swapDivisionContents(division.xmlId, partner.xmlId),
+  }));
   const actions = [
+    ...swaps,
     ...duplicate,
     ...divisionActionEntries(division, placement, {
       unplace: handleUnplace,
@@ -157,7 +176,12 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
           defaultFormat={embedFormat}
         />
       )}
-      {placement.kind === "unplaced" && (
+      {backupOf ? (
+        <SettingsNote>
+          A backup of "{backupOf.xmlId}", kept when it was converted. Swap to
+          use this version there instead; swap again to switch back.
+        </SettingsNote>
+      ) : placement.kind === "unplaced" && (
         <SettingsNote tone="warning">
           {placement.commented ? (
             "Commented out: not in the document yet."

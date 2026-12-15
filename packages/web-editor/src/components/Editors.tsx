@@ -58,6 +58,7 @@ import TopBar, {
 import type { SaveStatus } from "./SaveStatusIndicator";
 import type { MenuEntry } from "./MenuDropdown";
 import ProjectExplorer from "./ProjectExplorer";
+import { backupXmlId } from "./toc/divisionActions";
 import ErrorBoundary from "./ErrorBoundary";
 import { applyReplacements } from "./projectFind";
 import type { ProjectMatch } from "../types/projectScan";
@@ -79,7 +80,6 @@ import type {
 } from "../types/editor";
 import type { Division, DivisionType, RootDivisionType } from "../types/sections";
 import {
-  createNewSection,
   createDivisionContent,
   parseDivisionRefsWithTypes,
   createDivisionWithId,
@@ -1226,6 +1226,34 @@ const EditorsInner = (props: EditorsInnerProps) => {
     }
   };
 
+  // Switch a converted division and its backup (or any two divisions): each
+  // takes the other's body, format, title and attributes, and keeps its own
+  // xml:id, type and place, so the document's structure is untouched and the
+  // root can be switched like any other division. Swapping again switches
+  // back. Children are placed by the bodies, so a child added to one version
+  // only is unplaced while the other is in use.
+  const handleSwapDivisionContents = (aXmlId: string, bXmlId: string) => {
+    // Both bodies are about to be rewritten from the pool, so the open
+    // buffer's undelivered typing has to be in it first.
+    const pool = settledDivisions();
+    const a = pool.find((d) => d.xmlId === aXmlId);
+    const b = pool.find((d) => d.xmlId === bXmlId);
+    if (!a || !b || a === b) return;
+    collabTransact(() => {
+      for (const [into, from] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        emitContentChange(into.xmlId, from.source, from.sourceFormat);
+        applyDivisionUpdate(into.xmlId, {
+          sourceFormat: from.sourceFormat,
+          title: from.title,
+          attrs: from.attrs ?? {},
+        });
+      }
+    });
+  };
+
   const applyDivisionAdd = (division: Division) => {
     // The record id is minted here rather than asked of the host. Creation
     // helpers set `id` to the xml:id (a display identity, and renameable), so
@@ -2054,6 +2082,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       removeDivision: (xmlId) => applyDivisionRemove(xmlId),
       updateDivision: (xmlId, changes) =>
         applyDivisionMetadataEdit(xmlId, changes),
+      swapDivisionContents: handleSwapDivisionContents,
       // Structural reorders rewrite a parent division's content; route them
       // through the same unified content-change channel as direct edits.
       divisionContentChange: (xmlId, content) => {
@@ -2729,9 +2758,14 @@ const EditorsInner = (props: EditorsInnerProps) => {
 
   const handleConvertToPretext = () => {
     if (!activeDivision || !divisionConvertedPretext) return;
-    // Orphan a copy of the original (still in its own source format) under a
-    // fresh xml:id so it doesn't collide with the division being converted.
-    const { xmlId: copyId } = createNewSection();
+    // Keep the original (still in its own source format) as an unplaced
+    // backup, `<id>-backup`. The name is what links the two: the settings
+    // drawer offers to swap their content back (`backupSwapPartners`), which
+    // works for the root too, since nothing is moved in the document.
+    const copyId = backupXmlId(
+      activeDivision.xmlId,
+      new Set(divisions.map((d) => d.xmlId)),
+    );
     applyDivisionAdd({ ...activeDivision, id: copyId, xmlId: copyId });
 
     // Replace the current division's body with the converted PreTeXt one, and

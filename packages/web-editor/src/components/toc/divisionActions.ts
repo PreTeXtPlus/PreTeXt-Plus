@@ -143,3 +143,54 @@ export function divisionActionEntries(
       ];
   }
 }
+
+// ── Conversion backups ───────────────────────────────────────────────────────
+//
+// Converting a LaTeX/Markdown division to PreTeXt rewrites it in place and
+// keeps what it was as an unplaced division named `<id>-backup` (`-backup-2`,
+// … if taken). The two are linked by that name alone, so the link needs no
+// field on the record. Going back is a *swap* of the two records' content —
+// body, format, title and attributes — rather than a swap of placements: each
+// record keeps its xml:id, type and place, which is what lets the root (a
+// fixed record the host never replaces) be switched back too, and swapping
+// again switches forward, so the two versions can be compared.
+
+const BACKUP_ID_RE = /^(.+)-backup(?:-\d+)?$/;
+
+/** The xml:id for a new backup of `xmlId`: the first of `<id>-backup`, `<id>-backup-2`, … not in `taken`. */
+export function backupXmlId(xmlId: string, taken: ReadonlySet<string>): string {
+  const base = `${xmlId}-backup`;
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+  }
+}
+
+/**
+ * The divisions `division`'s content can be swapped with: for a backup (an
+ * unplaced division named `<id>-backup…` heading its own subtree), the
+ * division it is the backup of; for any other division, its backups. Usually
+ * none, or one.
+ */
+export function backupSwapPartners(
+  divisions: Division[],
+  rootXmlId: string | null,
+  division: Division,
+): Division[] {
+  const isBackup = (d: Division) => {
+    if (!BACKUP_ID_RE.test(d.xmlId)) return false;
+    const placement = findDivisionPlacement(divisions, rootXmlId, d.xmlId);
+    return placement.kind === "unplaced" && placement.parentXmlId === null;
+  };
+  const ofId = BACKUP_ID_RE.exec(division.xmlId)?.[1];
+  if (ofId && isBackup(division)) {
+    const original = divisions.find((d) => d.xmlId === ofId);
+    if (original) return [original];
+  }
+  return divisions.filter(
+    (d) =>
+      d !== division &&
+      BACKUP_ID_RE.exec(d.xmlId)?.[1] === division.xmlId &&
+      isBackup(d),
+  );
+}
