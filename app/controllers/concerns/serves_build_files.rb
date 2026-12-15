@@ -15,6 +15,24 @@ module ServesBuildFiles
   # an <img src="diagram.svg"> in built output downloads instead of rendering.
   INLINE_OVERRIDE_CONTENT_TYPES = %w[ image/svg+xml ].freeze
 
+  # Every served page is edited by splicing strings, never by parsing: public page views
+  # all come through here, and parsing and re-serializing a large PreTeXt page on each
+  # one is slow and rewrites bytes the author's build produced. All of it works on the
+  # raw bytes (String#b) -- storage hands back binary, and every pattern and fragment
+  # below is ASCII, so nothing has to guess the page's encoding.
+  HEAD_OPEN = /<head\b[^>]*>/i
+  BODY_OPEN = /<body\b[^>]*>/i
+  # PreTeXt's own footer (pretext-html.xsl's file-wrap emits it on every page), which is
+  # also how a page is recognized as PreTeXt output at all.
+  PTX_FOOTER_OPEN = /<div\b[^>]*\bid=["']ptx-page-footer["'][^>]*>/i
+  DIV_TAG = %r{<(/?)div\b[^>]*>}i
+
+  # The footer's icon, served from inside every build's own URL space so the footer can
+  # reference it relatively -- the same page works on the published origin, a preview,
+  # or the owner's view without knowing which. Under external/, where PreTeXt already
+  # keeps assets it didn't generate, in a folder no author's build would name. Answered
+  # ahead of the build's own files, so it can't be shadowed.
+  PRETEXT_PLUS_FAVICON_PATH = "external/pretext-plus/favicon.svg"
 
   private
 
@@ -26,9 +44,11 @@ module ServesBuildFiles
     # linking there. A full URL when the page is served from another origin than the
     # project's own page.
     #
-    # `permanent_since` is the date a public target was frozen (Target#permanent_at): its
-    # pages get the (?) badge that says so.
+    # `permanent_since` is the date a public target was frozen (Target#permanent_at),
+    # which the PreTeXt.Plus footer states.
     def serve_build_file(build, relative_path, disposition: "inline", manage_url: nil, permanent_since: nil)
+      return serve_pretext_plus_favicon if relative_path == PRETEXT_PLUS_FAVICON_PATH
+
       file_data = cached_file_data(build, relative_path)
       raise ActiveRecord::RecordNotFound unless file_data
 
@@ -36,12 +56,58 @@ module ServesBuildFiles
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "attachment")
       elsif file_data[:content_type] == "text/html"
         content = ActiveStorage::Blob.service.download(file_data[:blob_key])
-        content = inject_into_body(content, private_preview_banner(manage_url), prepend: true) if manage_url
-        content = inject_into_body(content, permanent_badge(permanent_since)) if permanent_since
+        content = decorate_pretext_page(content, relative_path, permanent_since: permanent_since)
+        content = insert_after_open_tag(content, BODY_OPEN, private_preview_banner(manage_url)) if manage_url
         send_data content, type: "text/html", disposition: "inline"
       else
         redirect_to_cdn_url blob_signed_url(file_data, disposition: "inline")
       end
+    end
+
+    # The PreTeXt.Plus attribution, and a generator meta saying the same to machines, on
+    # every PreTeXt page we serve -- published, previewed, or opened by the owner. Any
+    # other HTML (no PreTeXt footer) is passed through untouched.
+    #
+    # Only pages at the build's root: PreTeXt writes its pages there, flat, so anything
+    # in a subfolder is something else (generated or author-supplied) and is left alone.
+    # That is also what lets the footer reference its icon by a plain relative path.
+    # Judged by the path as requested, since that is what relative links resolve against.
+    def decorate_pretext_page(html, relative_path, permanent_since: nil)
+      html = html.b
+      return html if relative_path.to_s.include?("/")
+      return html unless html.match?(PTX_FOOTER_OPEN)
+
+      html = insert_after_open_tag(html, HEAD_OPEN, '<meta name="generator" content="PreTeXt.Plus">')
+      insert_after_element(html, PTX_FOOTER_OPEN, pretext_plus_footer(permanent_since))
+    end
+
+    # Sits just after PreTeXt's footer rather than inside it, which is a flex row of logos
+    # this would only disturb. Styled inline and namespaced so it looks the same over
+    # whatever CSS the page ships, and restyles nothing of it.
+    def pretext_plus_footer(permanent_since)
+      app_root = root_url(**Rails.application.config.action_mailer.default_url_options)
+      permanence = permanent_since &&
+        " and permanently published on #{permanent_since.to_date.to_fs(:long)}"
+      h = ERB::Util.method(:html_escape)
+
+      "<style>" \
+        ".ptxplus-footer{margin:0 auto;padding:12px 16px 24px;text-align:center;" \
+        "font:13px/1.6 system-ui,sans-serif;color:#6b7280}" \
+        ".ptxplus-footer a{color:inherit;text-decoration:underline}" \
+        ".ptxplus-footer img{width:16px;height:16px;vertical-align:-3px;margin:0 2px}" \
+        "</style>" \
+        '<div class="ptxplus-footer">' \
+        "<p style=\"margin:0\">This document was authored using " \
+        "<a href=\"#{h.(app_root)}\"><img src=\"#{PRETEXT_PLUS_FAVICON_PATH}\" alt=\"\">PreTeXt.Plus</a>" \
+        "#{h.(permanence)}.</p>" \
+        '<p style="margin:0"><a href="mailto:abuse@pretext.plus">Report abuse</a></p>' \
+        "</div>"
+    end
+
+    # Public, cacheable, and the same bytes for every build: the app's own favicon.
+    def serve_pretext_plus_favicon
+      expires_in 1.day, public: true
+      send_file Rails.public_path.join("favicon.svg"), type: "image/svg+xml", disposition: "inline"
     end
 
     # A fixed banner survives whatever CSS the built page ships, so a private preview can
@@ -61,41 +127,35 @@ module ServesBuildFiles
       ).freeze
     end
 
-    # A small fixed (?) in the lower-right of every page of a permanent output, whose
-    # tooltip dates the freeze. Everything is inline and namespaced, because it has to
-    # look the same over whatever CSS the built page ships, and must not restyle it.
-    # Focusable, so a tap or Tab opens it too; aria-label carries it for screen readers.
-    def permanent_badge(permanent_since)
-      note = ERB::Util.html_escape(
-        "This document was published permanently on PreTeXt.Plus on #{permanent_since.to_date.to_fs(:long)}."
-      )
-      "<style>" \
-        ".ptxplus-permanent{position:fixed;right:12px;bottom:12px;z-index:2147483647;" \
-        "font:12px/1.4 system-ui,sans-serif}" \
-        ".ptxplus-permanent>span:first-child{display:flex;align-items:center;justify-content:center;" \
-        "width:24px;height:24px;border-radius:50%;background:#4e6172;color:#fff;font-weight:700;" \
-        "cursor:help;opacity:.75;box-shadow:0 1px 3px rgba(0,0,0,.3)}" \
-        ".ptxplus-permanent>span:last-child{display:none;position:absolute;right:0;bottom:32px;" \
-        "width:max-content;max-width:min(260px,calc(100vw - 24px));padding:6px 10px;border-radius:6px;" \
-        "background:#1f2937;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}" \
-        ".ptxplus-permanent:hover>span:first-child,.ptxplus-permanent:focus>span:first-child{opacity:1}" \
-        ".ptxplus-permanent:hover>span:last-child,.ptxplus-permanent:focus>span:last-child{display:block}" \
-        "@media print{.ptxplus-permanent{display:none!important}}" \
-        "</style>" \
-        "<div class=\"ptxplus-permanent\" tabindex=\"0\" role=\"note\" aria-label=\"#{note}\">" \
-        "<span aria-hidden=\"true\">?</span><span aria-hidden=\"true\">#{note}</span>" \
-        "</div>"
+    # Right after the first tag matching `open_tag`, or nowhere if there is none. PreTeXt
+    # writes a full document for every page, so a missing <head> or <body> means this is
+    # not a page worth guessing about.
+    def insert_after_open_tag(html, open_tag, fragment)
+      html = html.b
+      match = open_tag.match(html) or return html
+
+      splice(html, match.end(0), fragment)
     end
 
-    # Nokogiri's HTML5 parser always resolves a real <body> to insert into -- even for a
-    # bodyless fragment, which build output can be (see the fixtures) -- so there is no
-    # separate fallback path to maintain the way a regex against "<body>" would need.
-    def inject_into_body(html, fragment, prepend: false)
-      doc = Nokogiri::HTML5(html)
-      body = doc.at_css("body")
-      node = Nokogiri::HTML5.fragment(fragment)
-      prepend ? body&.prepend_child(node) : body&.add_child(node)
-      doc.to_html
+    # Right after the element whose opening tag matches `open_tag` closes, found by
+    # counting nested divs -- which is all PreTeXt's footer holds besides inline content.
+    # An element that never closes is left alone.
+    def insert_after_element(html, open_tag, fragment)
+      html = html.b
+      match = open_tag.match(html) or return html
+
+      depth = 1
+      position = match.end(0)
+      while depth.positive?
+        tag = DIV_TAG.match(html, position) or return html
+        depth += tag[1].empty? ? 1 : -1
+        position = tag.end(0)
+      end
+      splice(html, position, fragment)
+    end
+
+    def splice(html, position, fragment)
+      html.byteslice(0, position) + fragment.b + html.byteslice(position..)
     end
 
     def cached_file_data(build, path, reattempt = true)

@@ -121,14 +121,20 @@ class TargetsController < ApplicationController
 
   # Freezes a published output on the build it serves: see Target#make_permanent!.
   # Irreversible, which is why it is offered only in the drawer, behind a confirm.
+  #
+  # Offered on the row and in the drawer; each lands back where it was clicked. A full
+  # page either way, never a row-only stream: the visibility picker in the heading
+  # changes too (Private is no longer allowed).
   def make_permanent
+    back = params[:from] == "drawer" ? project_target_path(@project, @target) : project_path(@project)
+
     unless @target.permanent_eligible?
-      return redirect_to project_target_path(@project, @target),
+      return redirect_to back, status: :see_other,
                          alert: "Only a published output with a finished, live build can be made permanent."
     end
 
     @target.make_permanent!
-    redirect_to project_target_path(@project, @target), status: :see_other,
+    redirect_to back, status: :see_other,
                 notice: "#{@target.name} is now permanent. Its public link will keep serving this build."
   end
 

@@ -170,13 +170,9 @@
             <% if can?(:make_permanent, target) %>
               <% if target.permanent_eligible? %>
                 <%= button_to "Make permanent", make_permanent_project_target_path(project, target),
-                      method: :patch, form: { data: { turbo_frame: "_top" } },
+                      method: :patch, params: { from: "drawer" }, form: { data: { turbo_frame: "_top" } },
                       class: "#{button_classes(color: "gray", outlined: true)} px-3 py-2 text-sm",
-                      data: { turbo_confirm: "Make #{target.name} permanent? Its public link will serve " \
-                                             "the build from #{target.last_built_at.to_fs(:long)} for good. " \
-                                             "It can't be rebuilt, unpublished or undone (only removed), " \
-                                             "older builds are deleted, and this project can't be made Private " \
-                                             "while it exists." } %>
+                      data: { turbo_confirm: make_permanent_confirm(target) } %>
               <% end %>
               <p class="mt-1 text-xs text-gray-500">
                 <% if target.permanent_eligible? %>

@@ -79,6 +79,23 @@ module TargetsHelper
     { turbo_confirm: reasons.push("Continue?").join(" ") }
   end
 
+  # The one confirm both "Make permanent" buttons (row and drawer) carry: everything the
+  # author gives up, since none of it can be taken back.
+  def make_permanent_confirm(target)
+    "Make #{target.name} permanent? Its public link will serve the build from " \
+      "#{target.last_built_at.to_fs(:long)} for good. It can't be rebuilt, unpublished or " \
+      "undone (only removed), older builds are deleted, and this project can't be made " \
+      "Private while it exists."
+  end
+
+  # Whether a dashboard row offers "Make permanent". The row is re-rendered by a broadcast
+  # with no session (see _target.html.erb), so this can only ask what holds for every
+  # viewer -- the owner's plan, not who is looking. A collaborator sees the button too,
+  # and Ability turns them away; the drawer, which has a session, uses can? instead.
+  def offer_make_permanent_on_row?(target)
+    target.permanent_eligible? && target.project.user.subscribed?
+  end
+
   def target_state_pill(state)
     label, classes = STATE_PILL.fetch(state, STATE_PILL[:never])
     tag.span(class: "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold #{classes}") do

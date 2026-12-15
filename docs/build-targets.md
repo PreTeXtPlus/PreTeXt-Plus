@@ -257,12 +257,30 @@ the flag and the date readers are shown.
   (`Project#permanent_targets_block_private`). Build settings are refused in
   `PublicationSettingsController`. Removing the whole output (or project) still works and
   cascades.
-- **What readers see:** `PublishedController` passes `permanent_at` to
-  `ServesBuildFiles#serve_build_file`, which appends a fixed (?) badge to the lower right
-  of every HTML page; hovering or focusing it reads "This document was published
-  permanently on PreTeXt.Plus on <date>." Private previews never get it.
+- **What readers see:** the PreTeXt.Plus footer (below) gains "and permanently published
+  on <date>", from the `permanent_at` that `PublishedController` passes to
+  `ServesBuildFiles#serve_build_file`.
 - **Copies** (`Project#full_dup`) do not inherit permanence, as they don't inherit
   `published`.
+
+### The PreTeXt.Plus footer
+
+Every PreTeXt page served out of a build -- published, private preview, or the owner's
+build-file view -- gets, in `ServesBuildFiles#decorate_pretext_page`:
+
+- `<meta name="generator" content="PreTeXt.Plus">` at the top of `<head>`;
+- a footer just after PreTeXt's own `#ptx-page-footer`: "This document was authored using
+  [icon] PreTeXt.Plus", plus the permanence date for a permanent output, and a "Report
+  abuse" mailto link to abuse@pretext.plus.
+
+A page counts as PreTeXt output when it has `#ptx-page-footer` (every page template in
+pretext-html.xsl emits one) and sits at the build's root, where PreTeXt writes its pages;
+other HTML, and anything in a subfolder, is served byte-for-byte. The footer's icon is
+referenced relatively, at `external/pretext-plus/favicon.svg` inside the build's own URL space, which
+`serve_build_file` answers with `public/favicon.svg` ahead of the build's files -- so the
+same reference works published, previewed, or in the owner's view. Both this and the private
+preview banner are spliced into the raw bytes rather than parsed and re-serialized, since
+every public page view pays for it.
 
 ### Where the log comes from
 

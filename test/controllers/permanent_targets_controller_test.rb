@@ -6,7 +6,7 @@ class PermanentTargetsControllerTest < ActionDispatch::IntegrationTest
     @target = targets(:public_project_web)
     @build = @target.builds.create!(status: :success, created_at: 1.day.ago)
     file = @build.build_files.create!(relative_path: "index.html")
-    file.blob.attach(io: StringIO.new("<h1>Chapter One</h1>"), filename: "index.html", content_type: "text/html")
+    file.blob.attach(io: StringIO.new("<html><head></head><body><h1>Chapter One</h1></body></html>"), filename: "index.html", content_type: "text/html")
     @target.reload
     Rails.cache.clear
   end
@@ -14,10 +14,40 @@ class PermanentTargetsControllerTest < ActionDispatch::IntegrationTest
   test "a subscribed owner can make a published output permanent" do
     sign_in users(:subscribed)
 
-    patch make_permanent_project_target_url(@project, @target)
+    patch make_permanent_project_target_url(@project, @target), params: { from: "drawer" }
 
     assert_redirected_to project_target_url(@project, @target)
     assert @target.reload.permanent?
+  end
+
+  test "making it permanent from the row lands back on the dashboard" do
+    sign_in users(:subscribed)
+
+    patch make_permanent_project_target_url(@project, @target)
+
+    assert_redirected_to project_url(@project)
+    assert @target.reload.permanent?
+  end
+
+  test "the row offers Make permanent when the owner is subscribed, and drops it once permanent" do
+    sign_in users(:subscribed)
+    row = "##{ActionView::RecordIdentifier.dom_id(@target)}"
+
+    get project_url(@project)
+    assert_select "#{row} button", text: "Make permanent"
+
+    @target.make_permanent!
+    get project_url(@project)
+    assert_select "#{row} button", text: "Make permanent", count: 0
+    assert_select "#{row} button", text: "Unpublish", count: 0
+  end
+
+  test "the row doesn't offer Make permanent when the owner isn't subscribed" do
+    users(:subscribed).subscription_seats.destroy_all
+    sign_in users(:subscribed)
+
+    get project_url(@project)
+    assert_select "##{ActionView::RecordIdentifier.dom_id(@target)} button", text: "Make permanent", count: 0
   end
 
   test "an owner who isn't subscribed can't" do
@@ -95,17 +125,80 @@ class PermanentTargetsControllerTest < ActionDispatch::IntegrationTest
     assert_select "option[value=private][disabled]"
   end
 
-  test "published pages of a permanent output carry the dated badge" do
+  # What pretext-html.xsl's file-wrap emits around every page, trimmed to the parts the
+  # footer splicing has to find its way through: a nested div and an svg inside the footer.
+  PRETEXT_PAGE = '<!DOCTYPE html><html lang="en-US"><head><title>Ch 1</title></head>' \
+                 '<body class="pretext"><main><h1>Chapter One</h1></main>' \
+                 '<div id="ptx-page-footer" class="ptx-page-footer">' \
+                 '<a class="pretext-link" href="https://pretextbook.org"><div class="logo"><svg></svg></div></a>' \
+                 "</div><script>window.after = true</script></body></html>"
+
+  def serve_pretext_page
+    @build.build_files.find_by!(relative_path: "index.html").blob
+          .attach(io: StringIO.new(PRETEXT_PAGE), filename: "index.html", content_type: "text/html")
+    Rails.cache.clear
     host! "pub.example.com"
     get published_file_url(@project, @target.slug, "index.html")
-    assert_no_match "ptxplus-permanent", response.body
+    assert_response :success
+  end
 
-    @target.make_permanent!
-    get published_file_url(@project, @target.slug, "index.html")
+  test "published PreTeXt pages carry the PreTeXt.Plus footer and generator meta" do
+    serve_pretext_page
+
+    assert_select "head meta[name=generator][content=?]", "PreTeXt.Plus"
+    assert_select "#ptx-page-footer + style + .ptxplus-footer", 1
+    assert_select ".ptxplus-footer a[href=?]", "mailto:abuse@pretext.plus", text: "Report abuse"
+    assert_select ".ptxplus-footer img[src=?]", "external/pretext-plus/favicon.svg"
+    assert_match "This document was authored using", response.body
+    assert_no_match "permanently published", response.body
+    # PreTeXt's own footer, and what follows it, are untouched.
+    assert_select "#ptx-page-footer .logo svg"
+    assert_match "</div><style>", response.body
+    assert_match "<script>window.after = true</script></body>", response.body
+  end
+
+  test "pages below the build's root are left alone" do
+    file = @build.build_files.create!(relative_path: "generated/one.html")
+    file.blob.attach(io: StringIO.new(PRETEXT_PAGE), filename: "one.html", content_type: "text/html")
+    host! "pub.example.com"
+
+    get published_file_url(@project, @target.slug, "generated/one.html")
 
     assert_response :success
-    assert_match "Chapter One", response.body
-    assert_match "ptxplus-permanent", response.body
-    assert_match "published permanently on PreTeXt.Plus on #{Date.current.to_fs(:long)}", response.body
+    assert_equal PRETEXT_PAGE, response.body
+  end
+
+  test "the favicon is served from inside the build's URL space" do
+    host! "pub.example.com"
+
+    get published_file_url(@project, @target.slug, "external/pretext-plus/favicon.svg")
+
+    assert_response :success
+    assert_equal "image/svg+xml", response.media_type
+    assert_equal File.binread(Rails.public_path.join("favicon.svg")), response.body
+  end
+
+  test "the favicon is only served where the build itself would be" do
+    @target.update!(published: false)
+    host! "pub.example.com"
+
+    get published_file_url(@project, @target.slug, "external/pretext-plus/favicon.svg")
+
+    assert_response :not_found
+  end
+
+  test "a permanent output's footer dates the freeze" do
+    @target.make_permanent!
+    serve_pretext_page
+
+    assert_match "PreTeXt.Plus</a> and permanently published on #{Date.current.to_fs(:long)}.",
+                 response.body
+  end
+
+  test "HTML without PreTeXt's footer is served untouched" do
+    host! "pub.example.com"
+    get published_file_url(@project, @target.slug, "index.html")
+
+    assert_equal "<html><head></head><body><h1>Chapter One</h1></body></html>", response.body
   end
 end

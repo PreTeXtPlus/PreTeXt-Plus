@@ -29,6 +29,12 @@
                 method: :patch, params: { published: false },
                 class: "cursor-pointer text-xs text-gray-500 hover:underline" %>
         <% end %>
+        <% if offer_make_permanent_on_row?(target) %>
+          <%= button_to "Make permanent", make_permanent_project_target_path(target.project, target),
+                method: :patch,
+                class: "cursor-pointer text-xs text-gray-500 hover:underline",
+                data: { turbo_confirm: make_permanent_confirm(target) } %>
+        <% end %>
       <% elsif target.current_build.present? %>
         <%= button_to "Publish", publish_project_target_path(target.project, target),
               method: :patch, params: { published: true },
