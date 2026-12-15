@@ -28,6 +28,8 @@ import {
   fileLanguage,
   fileOwnerRef,
   filePathProblem,
+  fileNameProblem,
+  filePathInFolder,
   filesOfInteractive,
   isAuthoredInteractive,
   isInteractive,
@@ -332,5 +334,29 @@ describe("the explorer's lists", () => {
     const source = '<plus:interactive ref="lost"/><plus:activity ref="gone"/>';
     expect(refs(source, "interactives", [])).toEqual(["lost"]);
     expect(refs(source, "exercises", [])).toEqual(["gone"]);
+  });
+});
+
+describe("fileNameProblem", () => {
+  it("refuses a slash in a typed name rather than turning it into a dash", () => {
+    expect(fileNameProblem("lib/main.js")).toBe("A file name can't contain /.");
+  });
+
+  it("checks the rest as a path would, after sanitizing", () => {
+    expect(fileNameProblem("My Script.js")).toBeNull();
+    expect(fileNameProblem("")).toBe("A file needs a name.");
+  });
+});
+
+describe("filePathInFolder", () => {
+  it("never stores a slash from the name itself", () => {
+    expect(filePathInFolder("dots/", "lib/main.js")).toBe("dots/lib-main.js");
+    expect(filePathInFolder("dots/", "../../etc/passwd")).toBe("dots/etc-passwd");
+  });
+
+  it("puts a clean name in the folder, and gives nothing for a name with nothing left", () => {
+    expect(filePathInFolder("dots/", "main.js")).toBe("dots/main.js");
+    expect(filePathInFolder("", "main.js")).toBe("main.js");
+    expect(filePathInFolder("dots/", "///")).toBe("");
   });
 });

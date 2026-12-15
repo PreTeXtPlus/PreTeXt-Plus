@@ -662,6 +662,9 @@ class ContentTest < ActiveSupport::TestCase
     file.save!
 
     assert_not project.files.build(path: "dots/main.js").valid?, "a path is unique in its project"
+    assert_not project.files.build(path: "pretext-plus/favicon.svg", source: "").valid?,
+      "the reserved folder is answered by the app in every build"
+    assert project.files.build(path: "dots/pretext-plus.js", source: "").valid?
     assert projects(:two).files.build(path: "dots/main.js").valid?
     assert_not project.snippets.build(ref: "s", path: "a.js").valid?
 

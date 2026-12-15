@@ -44,6 +44,7 @@ module Content::FileBehavior
         uniqueness: { scope: :project_id }
       validates :source_format, inclusion: { in: %w[ raw ] }
       validate :file_within_size
+      validate :path_outside_reserved_folders
     end
   end
 
@@ -86,5 +87,15 @@ module Content::FileBehavior
     elsif source.to_s.bytesize > MAX_TEXT_BYTES
       errors.add(:source, "is larger than #{MAX_TEXT_BYTES / 1.megabyte} MB")
     end
+  end
+
+  # A file's folder is, by convention, an interactive's ref, and a reserved ref's folder
+  # is answered by the app itself in every build (ServesBuildFiles), never from here.
+  # Checked against the path directly, since an imported project brings its own paths.
+  def path_outside_reserved_folders
+    folder = path.to_s.split("/").first
+    return unless path.to_s.include?("/") && RESERVED_REFS.include?(folder)
+
+    errors.add(:path, "can't be in the #{folder} folder, which PreTeXt.Plus reserves")
   end
 end

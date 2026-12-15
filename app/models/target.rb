@@ -390,7 +390,7 @@ class Target < ApplicationRecord
       base = slug_base
       suffix = 2
       self.slug = base
-      while project&.targets&.exists?(slug: slug)
+      while RESERVED_REFS.include?(slug) || project&.targets&.exists?(slug: slug)
         self.slug = "#{base}-#{suffix}"
         suffix += 1
       end

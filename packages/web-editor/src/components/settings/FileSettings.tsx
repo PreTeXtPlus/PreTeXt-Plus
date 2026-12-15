@@ -1,5 +1,5 @@
 import type { ProjectFile } from "../../types/editor";
-import { fileName, fileOwnerRef, filePathProblem, isAuthoredInteractive, sanitizeFileName } from "../../interactives";
+import { fileName, fileNameProblem, fileOwnerRef, isAuthoredInteractive, sanitizeFileName } from "../../interactives";
 import { useEditorStore } from "../../store/hooks";
 import { CommitField, SettingsActions, SettingsButton, SettingsField, SettingsNote, type SettingsAction } from "./settingsUi";
 import type { FileActions } from "./InteractiveFiles";
@@ -23,7 +23,7 @@ const FileSettings = ({ file, actions }: FileSettingsProps) => {
   const commitName = async (next: string): Promise<string | void> => {
     const name = sanitizeFileName(next);
     if (name === fileName(file.path)) return;
-    const problem = filePathProblem(name);
+    const problem = fileNameProblem(next);
     if (problem) return problem;
     const path = `${file.path.slice(0, file.path.lastIndexOf("/") + 1)}${name}`;
     if (projectFiles?.some((f) => f.path === path)) return `There is already a file named ${name} here.`;

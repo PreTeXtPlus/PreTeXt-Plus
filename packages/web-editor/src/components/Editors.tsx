@@ -129,7 +129,7 @@ import {
   isAuthoredInteractive,
   isTextFilePath,
   newFileRef,
-  sanitizeFileName,
+  filePathInFolder,
   uniqueFilePath,
   type InteractiveTemplateFile,
 } from "../interactives";
@@ -1815,7 +1815,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const freeFilePath = (folder: string, name: string): string => {
     const state = storeApi.getState();
     return uniqueFilePath(
-      `${folder}${sanitizeFileName(name) || "file"}`,
+      filePathInFolder(folder, name) || `${folder}file`,
       new Set((state.projectFiles ?? []).map((f) => f.path)),
     );
   };
@@ -1873,9 +1873,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
   /** Give a file a new name in its folder; the interactives loading it follow. */
   const renameFile = async (file: ProjectFile, name: string) => {
     const folder = file.path.slice(0, file.path.lastIndexOf("/") + 1);
-    const cleaned = sanitizeFileName(name);
-    if (!cleaned || `${folder}${cleaned}` === file.path) return;
-    const path = freeFilePath(folder, cleaned);
+    const wanted = filePathInFolder(folder, name);
+    if (!wanted || wanted === file.path) return;
+    const path = freeFilePath(folder, name);
     const current = storeApi.getState().projectFiles?.find((f) => f.ref === file.ref) ?? file;
     await saveRecord("file", { ...current, path }, current.ref);
     await moveFileInInteractives(file.path, path);

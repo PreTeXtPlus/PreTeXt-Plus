@@ -693,9 +693,10 @@ export function sanitizeXmlId(raw: string): string {
  * space in it stalled a project's saved copy for a day in November 2026.
  *
  * Equal to the Rails app's `REF_REGEX`, which `__tests__/fixtures/refs.json`
- * pins from both sides.
+ * pins from both sides. `pretext-plus` is reserved (see `RESERVED_REFS` in
+ * `idRules.ts`), so a ref that slipped past a form still never reaches a row.
  */
-export const REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+export const REF_PATTERN = /^(?!pretext-plus$)[A-Za-z_][A-Za-z0-9_-]*$/;
 
 export function isValidRef(ref: string): boolean {
   return REF_PATTERN.test(ref);
