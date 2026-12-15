@@ -6,6 +6,12 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "home renders HTML when JSON is requested" do
+    get root_path, headers: { "Accept" => "application/json" }
+    assert_response :success
+    assert_equal "text/html", response.media_type
+  end
+
   test "home banners the flagged announcement by title and links to it" do
     get root_path
     assert_select "#homepage-announcement" do
