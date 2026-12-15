@@ -6,7 +6,10 @@ import { buildProjectSnippetView } from "../snippetView";
 import { buildProjectExerciseView } from "../exerciseView";
 import { useEditorStore } from "../store/hooks";
 import type { EditorTarget } from "./editorTarget";
-import { AssetsIcon, CaretIcon, ExercisesIcon, GearIcon, SnippetsIcon, TocIcon } from "./icons";
+import { AssetsIcon, CaretIcon, ExercisesIcon, GearIcon, InteractivesIcon, SnippetsIcon, TocIcon } from "./icons";
+import { fileName, isInteractive } from "../interactives";
+import FileSettings from "./settings/FileSettings";
+import type { FileActions } from "./settings/InteractiveFiles";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
 import { useDivisionActions } from "./toc/useDivisionActions";
 import { findDivisionPlacement } from "./toc/divisionActions";
@@ -23,6 +26,8 @@ export interface EditorTargetBarProps {
   onSaveSnippet: (snippet: Snippet, prevRef: string) => Promise<void>;
   /** Persist an exercise metadata edit — see `ExerciseSettings`' `onSave`. */
   onSaveExercise: (exercise: Exercise, prevRef: string) => Promise<void>;
+  /** What can be done to the files interactives load; absent for a reader. */
+  fileActions?: FileActions;
   /** Persist an asset metadata edit — see `AssetSettings`' `onSave`. */
   onSaveAsset: (asset: Asset, prevRef: string) => Promise<void>;
   /** Offer "Replace image…", which opens the "Replace asset" form. */
@@ -34,22 +39,32 @@ const KIND_LABELS: Record<EditorTarget["kind"], string> = {
   snippet: "Snippet",
   exercise: "Exercise",
   asset: "Image",
+  file: "File",
 };
 
 /** The explorer rail's icons, drawn at bar size. */
-export const KindIcon = ({ kind }: { kind: EditorTarget["kind"] }) => {
+export const KindIcon = ({
+  kind,
+  interactive,
+}: {
+  kind: EditorTarget["kind"];
+  /** The record is an interactive, which the exercise pool also holds. */
+  interactive?: boolean;
+}) => {
   const Icon =
     kind === "division"
       ? TocIcon
       : kind === "snippet"
         ? SnippetsIcon
         : kind === "exercise"
-          ? ExercisesIcon
-          : AssetsIcon;
+          ? interactive ? InteractivesIcon : ExercisesIcon
+          : kind === "file"
+            ? InteractivesIcon
+            : AssetsIcon;
   return (
     <span
       className="inline-flex shrink-0 text-slate-500 [&>svg]:w-6 [&>svg]:h-6"
-      title={KIND_LABELS[kind]}
+      title={interactive ? "Interactive" : KIND_LABELS[kind]}
     >
       <Icon />
     </span>
@@ -76,6 +91,7 @@ const EditorTargetBar = ({
   onSaveSnippet,
   onSaveExercise,
   onSaveAsset,
+  fileActions,
   canReplaceAsset,
 }: EditorTargetBarProps) => {
   const startCreate = useEditorStore((s) => s.startCreate);
@@ -104,7 +120,7 @@ const EditorTargetBar = ({
   // or the open item change — not on every render of the bar.
   const rootXmlId = rootDivision?.xmlId ?? null;
   const notPlaced = useMemo(() => {
-    if (!target) return false;
+    if (!target || target.kind === "file") return false;
     if (target.kind === "division") {
       return (
         findDivisionPlacement(divisions ?? [], rootXmlId, target.division.xmlId)
@@ -135,6 +151,8 @@ const EditorTargetBar = ({
   const showPanel = canToggleDrawer && isOpen;
 
   const toggle = () => setSettingsDrawerOpen(!isOpen);
+  const targetLabel =
+    target.kind === "exercise" && isInteractive(target.exercise) ? "Interactive" : KIND_LABELS[target.kind];
 
   let title: string;
   let id: string;
@@ -156,6 +174,9 @@ const EditorTargetBar = ({
     title = exercise.title || exercise.ref;
     id = exercise.ref;
     if (notPlaced) status = "not used yet";
+  } else if (target.kind === "file") {
+    title = fileName(target.file.path);
+    id = target.file.path;
   } else {
     const { asset } = target;
     title = asset.title || asset.ref || "Untitled image";
@@ -170,13 +191,14 @@ const EditorTargetBar = ({
         data-testid="editor-target-bar"
         className="flex items-center gap-2 h-9 px-2 bg-[#f5f6f8] border-b border-[#dde0e6] select-none"
       >
-        <KindIcon kind={target.kind} />
+        <KindIcon kind={target.kind} interactive={target.kind === "exercise" && isInteractive(target.exercise)} />
         <span
           data-testid="editor-target-title"
           className={clsx(
             "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[0.85rem] font-semibold text-slate-800",
             target.kind === "snippet" && !target.snippet.title && "font-mono",
             target.kind === "exercise" && !target.exercise.title && "font-mono",
+            target.kind === "file" && "font-mono",
           )}
           title={title}
         >
@@ -202,7 +224,7 @@ const EditorTargetBar = ({
             onClick={toggle}
             aria-expanded={isOpen}
             aria-controls="editor-settings-drawer"
-            aria-label={isOpen ? "Close settings" : `${KIND_LABELS[target.kind]} settings`}
+            aria-label={isOpen ? "Close settings" : `${targetLabel} settings`}
             title={isOpen ? "Hide settings (Esc)" : `Show ${KIND_LABELS[target.kind].toLowerCase()} settings`}
           >
             <GearIcon />
@@ -216,7 +238,7 @@ const EditorTargetBar = ({
           id="editor-settings-drawer"
           data-testid="settings-drawer"
           role="region"
-          aria-label={`${KIND_LABELS[target.kind]} settings`}
+          aria-label={`${targetLabel} settings`}
           className="flex flex-col max-h-[60vh] bg-[#e9ecf1] border-b border-slate-300 shadow-[inset_0_2px_4px_rgba(15,23,42,0.06)]"
         >
           <div className="min-h-0 overflow-y-auto pt-3 pb-2 px-3">
@@ -246,7 +268,15 @@ const EditorTargetBar = ({
                 exercise={target.exercise}
                 embedFormat={embedFormat}
                 onSave={onSaveExercise}
+                fileActions={fileActions}
                 readOnly={readOnly}
+              />
+            )}
+            {target.kind === "file" && (
+              <FileSettings
+                key={target.file.id ?? target.file.ref}
+                file={target.file}
+                actions={fileActions}
               />
             )}
             {target.kind === "asset" && (

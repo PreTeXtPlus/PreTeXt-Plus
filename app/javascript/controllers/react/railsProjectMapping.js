@@ -373,8 +373,10 @@ export function railsExerciseToEditor(e) {
     ref: e.ref ?? "",
     title: e.title ?? "",
     source: e.source ?? "",
+    // "exercise" or "interactive": the two travel in one collection.
+    kind: e.kind ?? "exercise",
     attrs: e.attrs ?? {},
-    // "pretext" for a designer exercise, "doenetml" for a Doenet activity.
+    // "pretext" for an exercise's or an interactive's body, "doenetml" for a Doenet activity.
     sourceFormat: e.source_format ?? "pretext",
   };
 }
@@ -389,10 +391,47 @@ export function toEditorExercise(rec) {
   return {
     id: rec.id,
     ref: rec.ref,
+    kind: rec.kind,
     title: rec.title,
     source: rec.source,
     attrs: rec.attrs,
     sourceFormat: rec.sourceFormat,
+  };
+}
+
+// Map one Rails file (`files/_file.json.jbuilder`: something an interactive
+// loads from the external directory) to the web-editor's ProjectFile shape. A
+// text file carries its text; an upload only where the host serves it.
+/**
+ * @param {{id: string, ref: string, path: string, text: boolean, source?: string, content_type?: string, url?: string}} f
+ * @returns {import("@pretextbook/web-editor").ProjectFile}
+ */
+export function railsFileToEditor(f) {
+  return {
+    id: String(f.id),
+    ref: f.ref ?? "",
+    path: f.path ?? "",
+    source: f.text ? (f.source ?? "") : "",
+    binary: f.text ? undefined : true,
+    url: f.url ?? undefined,
+    contentType: f.content_type ?? undefined,
+  };
+}
+
+// Strip a host file record down to the bare web-editor shape. Mirrors `toEditorSnippet`.
+/**
+ * @param {import("@pretextbook/web-editor").ProjectFile} rec
+ * @returns {import("@pretextbook/web-editor").ProjectFile}
+ */
+export function toEditorFile(rec) {
+  return {
+    id: rec.id,
+    ref: rec.ref,
+    path: rec.path,
+    source: rec.source,
+    binary: rec.binary,
+    url: rec.url,
+    contentType: rec.contentType,
   };
 }
 
@@ -480,6 +519,7 @@ export function railsToEditorState(json) {
     projectAssets: (json.assets ?? []).map(railsAssetToEditor),
     projectSnippets: (json.snippets ?? []).map(railsSnippetToEditor),
     projectExercises: (json.exercises ?? []).map(railsExerciseToEditor),
+    projectFiles: (json.files ?? []).map(railsFileToEditor),
     // rootDivisionId is the root division's *xmlId* (its ref), which is how the
     // web-editor identifies divisions, not the database id.
     rootDivisionId: root ? (root.ref ?? "") : undefined,

@@ -34,7 +34,7 @@ export interface CollabSession {
 }
 
 /** The kinds of record the shared document holds. */
-export type CollabRecordKind = "division" | "asset" | "snippet" | "exercise";
+export type CollabRecordKind = "division" | "asset" | "snippet" | "exercise" | "file";
 
 /**
  * What the bridge found wrong with a write, and what it did about it.

@@ -87,6 +87,17 @@ export const ExercisesIcon = () => (
   </RailIcon>
 );
 
+/** Interactives: a graph in a frame, with a slider beneath that drives it. */
+export const InteractivesIcon = () => (
+  <RailIcon>
+    <path d="M3.6 3H20.4C20.7314 3 21 3.26863 21 3.6V14.4C21 14.7314 20.7314 15 20.4 15H3.6C3.26863 15 3 14.7314 3 14.4V3.6C3 3.26863 3.26863 3 3.6 3Z" />
+    <path d="M6 9C7.33 5 8.67 5 10 9S12.67 13 14 9S16.67 5 18 9" />
+    <path d="M3 20H11" />
+    <path d="M15 20H21" />
+    <circle cx="13" cy="20" r="2" />
+  </RailIcon>
+);
+
 /** A picture: a frame holding two peaks and a sun. */
 export const AssetsIcon = () => (
   <RailIcon>

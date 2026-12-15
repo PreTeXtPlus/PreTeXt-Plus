@@ -1,0 +1,90 @@
+# What makes a Content a file (kind `project_file`): something an interactive loads from the external
+# directory -- a script, a stylesheet, a data file, a GeoGebra applet -- named
+# by its `path` there (`dots/main.js`), which is what the interactive's
+# `@source`, `@css` or a slate's `@source` says.
+#
+# A text file keeps its text in `source` (as `raw`), so it is edited in the
+# code editor and synced like a snippet. Anything else is an uploaded
+# attachment. Which one a file is, is whether it has an attachment.
+#
+# A file is not placed, so nothing names it by `ref`; it has one because every
+# content does, and is given one if it arrives without.
+#
+# By convention an interactive's own files live in a folder named for it
+# (`<interactive ref>/<name>`). Nothing here enforces that: a path is free, so
+# an interactive can load another's file and an imported project keeps the
+# paths it came with.
+module Content::FileBehavior
+  extend ActiveSupport::Concern
+
+  # Segments of letters, digits, `.`, `_` and `-`, none starting with a dot --
+  # so no `..`, no hidden file, no absolute path.
+  PATH_REGEX = %r{\A[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\z}
+  MAX_PATH_LENGTH = 200
+  MAX_UPLOAD_BYTES = 10.megabytes
+  MAX_TEXT_BYTES = 1.megabyte
+
+  # What a text file is served as, by extension. Nothing here is a type a
+  # browser renders as a page: an HTML or SVG file opened at this app's origin
+  # would run its scripts with the reader's session.
+  TEXT_CONTENT_TYPES = {
+    "js" => "text/javascript",
+    "mjs" => "text/javascript",
+    "css" => "text/css",
+    "json" => "application/json",
+    "csv" => "text/csv"
+  }.freeze
+  # Types an upload is never served as, whatever its blob says.
+  UNSAFE_CONTENT_TYPES = %w[ text/html application/xhtml+xml image/svg+xml text/xml application/xml ].freeze
+
+  included do
+    before_validation :assign_file_ref, if: :project_file?
+    with_options if: :project_file? do
+      validates :path, presence: true, format: PATH_REGEX, length: { maximum: MAX_PATH_LENGTH },
+        uniqueness: { scope: :project_id }
+      validates :source_format, inclusion: { in: %w[ raw ] }
+      validate :file_within_size
+    end
+  end
+
+  # Whether the file is text kept in `source`, rather than an upload.
+  def text_file?
+    project_file? && !file_attached?
+  end
+
+  def path_extension
+    File.extname(path.to_s).delete_prefix(".").downcase
+  end
+
+  # The bytes and the type to serve them as.
+  def file_body
+    text_file? ? source.to_s : file.download
+  end
+
+  def served_content_type
+    return TEXT_CONTENT_TYPES.fetch(path_extension, "text/plain") if text_file?
+
+    type = file_content_type.to_s
+    type.blank? || UNSAFE_CONTENT_TYPES.include?(type) ? "application/octet-stream" : type
+  end
+
+  def file_byte_size
+    text_file? ? source.to_s.bytesize : file.blob.byte_size
+  end
+
+  private
+
+  # The two things a file never has to be told: a ref, and that its text is raw.
+  def assign_file_ref
+    self.ref = "file_#{SecureRandom.hex(6)}" if ref.blank?
+    self.source_format = "raw"
+  end
+
+  def file_within_size
+    if file_attached?
+      errors.add(:files, "is larger than #{MAX_UPLOAD_BYTES / 1.megabyte} MB") if file.blob.byte_size > MAX_UPLOAD_BYTES
+    elsif source.to_s.bytesize > MAX_TEXT_BYTES
+      errors.add(:source, "is larger than #{MAX_TEXT_BYTES / 1.megabyte} MB")
+    end
+  end
+end

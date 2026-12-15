@@ -10,6 +10,8 @@ import { SettingsActions, SettingsNote } from "../settings/settingsUi";
 import NewSnippetForm from "./NewSnippetForm";
 import NewAssetForm from "./NewAssetForm";
 import NewExerciseForm from "./NewExerciseForm";
+import NewInteractiveForm from "./NewInteractiveForm";
+import { isInteractive, type InteractiveTemplateFile } from "../../interactives";
 import DuplicateForm, { type DuplicateFields } from "./DuplicateForm";
 
 export interface NewItemPaneProps {
@@ -17,6 +19,8 @@ export interface NewItemPaneProps {
   onCreateSnippet?: (ref: string, sourceFormat: SnippetSourceFormat, title: string) => Promise<Snippet>;
   /** Persist a new exercise — see `NewExerciseForm`. */
   onCreateExercise?: (exercise: Exercise) => Promise<Exercise>;
+  /** Make a new interactive's starting files — see `NewInteractiveForm`'s `onFiles`. */
+  onInteractiveFiles?: (exercise: Exercise, files: InteractiveTemplateFile[]) => Promise<void>;
   onUploadAsset?: (file: File, title?: string, ref?: string) => Promise<Asset>;
   onFetchAssetUrl?: (url: string) => Promise<File>;
   onCreateAuthoredAsset?: (title: string, ref?: string) => Promise<Asset>;
@@ -43,16 +47,20 @@ const KIND_NAMES = {
   snippet: "snippet",
   exercise: "exercise",
   asset: "image",
+  file: "file",
 } as const;
 
-const heading = (request: CreateRequest): string => {
+/** `interactive`: the request makes an interactive, or copies one. */
+const heading = (request: CreateRequest, interactive: boolean): string => {
   switch (request.kind) {
     case "division":
       return "New division";
     case "snippet":
       return request.resolveRef ? "Add missing snippet" : "New snippet";
     case "exercise":
-      return request.resolveRef ? "Add missing exercise" : "New exercise";
+      return request.interactive
+        ? "New interactive"
+        : request.resolveRef ? "Add missing exercise" : "New exercise";
     case "asset":
       return request.replaceRef
         ? "Replace image"
@@ -60,7 +68,7 @@ const heading = (request: CreateRequest): string => {
           ? "Add missing image"
           : "New image";
     case "duplicate":
-      return `Duplicate ${KIND_NAMES[request.of.kind]}`;
+      return `Duplicate ${interactive ? "interactive" : KIND_NAMES[request.of.kind]}`;
   }
 };
 
@@ -74,6 +82,7 @@ const heading = (request: CreateRequest): string => {
 const NewItemPane = ({
   onCreateSnippet,
   onCreateExercise,
+  onInteractiveFiles,
   onUploadAsset,
   onFetchAssetUrl,
   onCreateAuthoredAsset,
@@ -84,6 +93,12 @@ const NewItemPane = ({
   onDuplicate,
 }: NewItemPaneProps) => {
   const creating = useEditorStore((s) => s.creating);
+  // The exercise pool holds interactives too; a copy of one is named as one.
+  const copiesInteractive = useEditorStore((s) => {
+    const request = s.creating;
+    if (request?.kind !== "duplicate" || request.of.kind !== "exercise") return false;
+    return isInteractive(s.projectExercises?.find((e) => e.ref === request.of.ref));
+  });
   const cancelCreate = useEditorStore((s) => s.cancelCreate);
   const editDraft = useEditorStore((s) => s.editDraft);
   const setEditDraft = useEditorStore((s) => s.setEditDraft);
@@ -208,6 +223,16 @@ const NewItemPane = ({
         {removeUnlinked}
       </>
     );
+  } else if (creating.kind === "exercise" && creating.interactive) {
+    body = (
+      <NewInteractiveForm
+        onCreate={onCreateExercise}
+        onFiles={onInteractiveFiles}
+        onCreated={(exercise) => onExerciseCreated(exercise, creating)}
+        onCancel={cancelCreate}
+        onBusyChange={setIsBusy}
+      />
+    );
   } else if (creating.kind === "exercise") {
     body = (
       <>
@@ -261,12 +286,15 @@ const NewItemPane = ({
   return (
     <div className="flex flex-col flex-1 h-full min-h-0" data-testid="new-item-pane">
       <div className="flex items-center gap-2 h-9 px-2 shrink-0 bg-[#f5f6f8] border-b border-[#dde0e6] select-none">
-        <KindIcon kind={creating.kind === "duplicate" ? creating.of.kind : creating.kind} />
+        <KindIcon
+          kind={creating.kind === "duplicate" ? creating.of.kind : creating.kind}
+          interactive={(creating.kind === "exercise" && creating.interactive) || copiesInteractive}
+        />
         <span
           data-testid="new-item-heading"
           className="text-[0.85rem] font-semibold text-slate-800 whitespace-nowrap"
         >
-          {heading(creating)}
+          {heading(creating, copiesInteractive)}
         </span>
         {ref && (
           <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[0.7rem] font-mono text-slate-400">

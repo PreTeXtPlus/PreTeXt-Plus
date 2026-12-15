@@ -82,7 +82,7 @@ Book projects add a chapter layer: the host passes a `chapters` array, and the e
   - **Scope** (the store's persisted `previewScope`, chosen from the preview's own toolbar): `"cursor"` (default) renders only the division around the cursor via the renderer's `subtree` option — numbered as in the whole document, with a division that holds divisions shown as a *summary page* linking to them — and `"editor"` renders the open division whole. `Editors` reports the cursor as a line of the rendered text (`previewLineMap.toAssembledNearest`), and `LivePreview` re-renders only when that line leaves the rendered division's extent (`subtreeExtent` / `cursorOutsideSubtree` in `wasmPreview.ts`, read off the source map), on a 300 ms debounce. A click on any `data-ptx-division` link — a summary row, the page's own table of contents, Prev/Up/Next — syncs the editor to that division (opening it, or moving the cursor into it), which a cursor-scoped preview then follows. The whole-document threshold (`WHOLE_DOCUMENT_UP_TO`) is passed only when the root is open: in context mode the renderer would count — and emit — the entire book.
   - **Printouts**: a worksheet/handout division opens in the web view; the "Preview layout" select switches it to paper, and that choice (web or paper) is remembered in localStorage (`PRINT_LAYOUT_KEY`) and applied to the next printout opened. Preview → source clicks translate against `previewSource` (the text the renderer was handed, i.e. the bare fragment in context mode), never the wrapped `previewContent`, whose extra leading lines would offset every click.
   - **The guard** (`previewGuard.ts`): the preview page is `srcdoc`, so it shares the editor's origin, and the source is not always the reader's own (a collaborator's, a copied project's). PreTeXt escapes markup but not the addresses an author writes, and a `javascript:` address is a script: MathJax's `\href{javascript:…}{x}` ran one on a click (measured). `guardPreviewPage` — last in `pageHtml`, on every page — puts a small script first in the `<head>` that adds MathJax's `ui/safe` extension to whatever configuration the page sets (an article's startup helper and a slideshow's reveal.js plugin set it differently, hence a setter on `window.MathJax` rather than a rewrite of either) and cancels the activation of any link whose address is a script. The script is kept as text (`PREVIEW_GUARD_SOURCE`) because it is written into a page; a host that serves a server-built preview from its own origin must give that page the same script, first in its `<head>` as a plain blocking `<script>` (`@pretextbook/web-editor/preview-guard`; the Rails host builds it as `preview_guard.js`). Do not sandbox the page instead: PreTeXt's scripts throw on `localStorage` from an opaque origin.
-  - **Interactives** (`iframePages.ts`): PreTeXt draws an `<interactive platform="…">` in a page of its own, framed as `<iframe src="<id>-if.html">`; the renderer returns those pages (`PreviewRender.iframePages`) since it has nowhere to write them. `markIframePages` (on the HTML string, in `pageHtml`) takes the `src` off each such iframe and sandboxes it; `deliverIframePages` (on the live document, after each load or patch) sets the page as `srcdoc`, only when it differs from what that element last got, so typing elsewhere never reloads an interactive. The sandbox is `allow-scripts` with **no** `allow-same-origin`, because the page runs the author's — in a shared project, a collaborator's — JavaScript and the preview shares the editor's origin; never widen it. GeoGebra's loader cannot run from an opaque origin, so a page that is only one GeoGebra material is framed from geogebra.org's embed page instead (`geogebraMaterialUrl`). See `docs/interactives-plan.md`.
+  - **Interactives** (`iframePages.ts`): PreTeXt draws an `<interactive platform="…">` in a page of its own, framed as `<iframe src="<id>-if.html">`; the renderer returns those pages (`PreviewRender.iframePages`) since it has nowhere to write them. `markIframePages` (on the HTML string, in `pageHtml`) takes the `src` off each such iframe and sandboxes it; `deliverIframePages` (on the live document, after each load or patch) sets the page as `srcdoc`, only when it differs from what that element last got, so typing elsewhere never reloads an interactive. The sandbox is `allow-scripts` with **no** `allow-same-origin`, because the page runs the author's — in a shared project, a collaborator's — JavaScript and the preview shares the editor's origin; never widen it. Every other iframe in the page is sandboxed too: one onto another site (Desmos, YouTube, an `@iframe` URL) keeps its own origin but, like the pages, gets no `allow-top-navigation` (`OUTSIDE_FRAME_SANDBOX`); one onto our origin gets the page sandbox. So nothing framed in the preview can navigate the editor's tab, which the browser enforces whatever the script says — the reason this is a sandbox and not a check on authors' scripts. `IFRAME_TAG` steps over quoted values, since PreTeXt leaves a `>` in an attribute unescaped. GeoGebra's loader cannot run from an opaque origin, so a page that is only one GeoGebra material is framed from geogebra.org's embed page instead (`geogebraMaterialUrl`). See `docs/interactives-plan.md`.
   - **Thread** (`previewRenderer.ts`): a render is a synchronous WASM transform, so on the main thread it freezes the editor for its duration. A host that bundles `src/previewWorker.ts` as an ES-module Web Worker and passes its URL as `previewWorkerUrl` gets every render in that worker, with an inline fallback if the worker cannot start or render. The worker holds the compiled stylesheets, so one renderer is kept per URL for the life of the page. `findEntryForLine` is reimplemented locally for the same reason: the renderer entry's top-level await must never be imported on the main thread of a worker-backed page.
 
 ### Interactives and media
@@ -425,8 +425,9 @@ build input.
 
 ### Doenet activities (`src/doenet/`, `DoenetEditorPane.tsx`)
 
-An exercise record whose `sourceFormat` is `"doenetml"` (`ExerciseSourceFormat`;
-absent means `"pretext"`, so every older record and collab entry reads as before)
+A record of the exercise pool whose `sourceFormat` is `"doenetml"` (`ExerciseSourceFormat`;
+absent means `"pretext"`, so every older record and collab entry reads as before) is an
+interactive (see "Interactives" below) of a shape of its own: it
 holds DoenetML in `source`, and its `attrs` are the `<interactive>`'s (`width`), not
 an `<exercise>`'s. See `docs/doenet-plan.md`.
 
@@ -483,11 +484,75 @@ an `<exercise>`'s. See `docs/doenet-plan.md`.
   `DOENET_DEFAULT_ATTRS`); Insert → Interactives & Media has a DoenetML activity
   typed in place. `__tests__/doenet.test.ts` runs every wrapper through the schema.
 
+### Interactives (`src/interactives/`)
+
+An interactive is **a PreTeXt body plus files**, placed with `<plus:interactive ref/>`.
+The why (a reading of every `<interactive>` in PreTeXt's sample article) and the status
+are in `docs/interactives-plan.md`.
+
+- **The record** is in the exercise pool (`projectExercises`, the collab `exercises` map,
+  the `onCreateExercise`/… hooks), because `<plus:exercise>` and `<plus:interactive>`
+  resolve against the same refs and a Doenet activity is placed by either. Its `kind` is
+  `"interactive"` (`isInteractive`; a DoenetML record counts whatever it says); the host
+  stores it as a kind of its own. `isAuthoredInteractive` is every interactive but a
+  Doenet activity (`src/doenet/`), which keeps its own shape.
+- **Body and element.** `source` is the *inside* of the `<interactive>` — slates, their
+  layout, instructions — and `attrs` are the element's own attributes (`platform`,
+  `aspect`, `source`, `css`, `version`, …). `wrapInteractive` builds the element around
+  the body with the ref as `xml:id` and `label`; `interactiveWrapperLines` is what the
+  code editor draws, locked, around the buffer. The slate ids are the author's: scripts
+  find slates by id, so nothing generates or renames them. Placed only by
+  `<plus:interactive>`; a placement's attributes (usually `width`) override the record's.
+  The body goes through `expandRefs` like an exercise's, and stays inline in multi-file
+  assembly.
+- **Files** (`interactives/files.ts`, `ProjectFile`, the store's `projectFiles`, the
+  collab `files` map, `RecordKind` `"file"`): what `source`/`css`, a slate's `source` or
+  the script itself names, by `path` in the external directory. An interactive's own are
+  in its folder, `<ref>/<name>` (`filesOfInteractive`); nothing but that convention ties
+  a file to an interactive. A text file's text is its `source`, edited in the code editor
+  through `applyRecordSourceChange` and a `Y.Text` like a snippet's, in the language its
+  ending names (`fileLanguage`: `javascript`, `css`, `json`, `python`, else `raw`). A
+  `binary` file is an upload the host serves at `url`, listed but never opened. A file's
+  `ref` is opaque (`file_…`), never its path: tabs and the collab index key on it, so a
+  rename of the path moves nothing else.
+- **Keeping attributes and files in step** is `Editors`' job: `addInteractiveFile`
+  appends a new `.js`/`.css` to `source`/`css` (`attrsLoadingFile`), `renameFile` and
+  `removeFile` rewrite every interactive naming the path (`attrsWithFileMoved`),
+  `saveExercise` moves the folder when an interactive's ref changes, and removing an
+  interactive removes its folder. `ExerciseSettings` gets these as `fileActions`.
+- **Preview.** An open interactive — or one of its files — previews as
+  `assembleExercisePreviewSource` (the bare interactive in a plain article), under the
+  same preview key, so stepping between body and script keeps the page. PreTeXt's page
+  loads `external/<path>`; `inlineProjectFiles` (in `prepareIframePages`) replaces each
+  such `<script src>`/stylesheet `<link>` with the text from the pool, which is what
+  makes an unsaved edit run. Uploads, URLs and whatever a script fetches itself still
+  come from the host (`external/*path`).
+- **Explorer and drawers.** `exerciseView.ts` splits the pool (`exerciseRowInGroup`, from
+  each row's `placedAs` tags): Interactives lists every interactive, with its files as
+  rows beneath it (`ExerciseList`); Exercises lists exercises plus any interactive the
+  document places under a wrapper tag. `ExerciseSettings` holds platform, aspect,
+  scripts, stylesheets and `settings/InteractiveFiles.tsx`; a file's drawer is
+  `settings/FileSettings.tsx`. Both start closed except right after creation or
+  duplication.
+- **Duplicate** (`copyInteractive` in `src/duplicate.ts`): the copy gets a copy of every
+  file in the original's folder, in its own folder (an upload re-fetched and re-uploaded,
+  as a file asset's is; `canDuplicateExercise` refuses one holding an upload when the
+  host can't). The ids `copySource` renames in the body (`dots-canvas` → `dots-canvas-2`)
+  are renamed in the copied files' text too, since a script finds its slate by id, and the
+  moved paths in the attributes, body and text (`renameInText`: whole names only). A file
+  outside the folder stays shared.
+- **Creating** (`create/NewInteractiveForm.tsx`, a `{ kind: "exercise", interactive: true }`
+  request): a Doenet activity, or a PreTeXt interactive from `INTERACTIVE_TEMPLATES`
+  (Canvas, JSXGraph and D3 on PreTeXt's own platforms, Blank) or a `.js` upload as the
+  canvas template's script. A template builds the body, attributes and files from the
+  ref; the form creates the record, then `onFiles` (`createInteractiveFiles`) its files,
+  then opens it. `__tests__/interactives.test.ts` runs every template through the schema.
+
 ### Collaboration (`src/collab/`)
 
 Optional real-time co-editing via Yjs, activated by passing a `collaboration` prop (`{ doc, awareness, user }`) to `Editors`. The **host owns the transport** — it creates, seeds (`seedDocFromState`), and syncs the `Y.Doc` with its server; the editor only binds to it. `yjs` and `y-protocols` are **peer dependencies** so host and editor share one instance.
 
-- `schema.ts` — doc layout (version 3, `COLLAB_SCHEMA_VERSION`): `divisions` map (key = record id → entry with `xmlId`/`sourceFormat`/`title`/`type`/`attrs` + `Y.Text` body — never the division's element, which is built from those fields), `assets` map (key = record id → LWW metadata + `Y.Text` source — an asset's *bytes* stay with the host, since the doc is replicated to every peer and persisted as an append-only log), `snippets` map (key = record id → LWW `ref`/`title`/`sourceFormat` + `Y.Text` source), `meta` map (`title`, `docinfo`, `useCommonDocinfo`, all LWW), and `deleted` map (tombstones, record id → `"division" | "asset"`). Division *order* lives in parent sources as `<plus:* ref/>` placeholders, so it needs no structure. `seedDocFromState`/`docToState`/`clearDeletions` are exported for hosts.
+- `schema.ts` — doc layout (version 3, `COLLAB_SCHEMA_VERSION`): `divisions` map (key = record id → entry with `xmlId`/`sourceFormat`/`title`/`type`/`attrs` + `Y.Text` body — never the division's element, which is built from those fields), `assets` map (key = record id → LWW metadata + `Y.Text` source — an asset's *bytes* stay with the host, since the doc is replicated to every peer and persisted as an append-only log), `snippets` map (key = record id → LWW `ref`/`title`/`sourceFormat` + `Y.Text` source), `exercises` map (exercises and interactives, the latter with a `kind` field), `files` map (what interactives load: LWW `ref`/`path`/`binary`/`url` + `Y.Text` text), `meta` map (`title`, `docinfo`, `useCommonDocinfo`, all LWW), and `deleted` map (tombstones, record id → `"division" | "asset"`). Division *order* lives in parent sources as `<plus:* ref/>` placeholders, so it needs no structure. `seedDocFromState`/`docToState`/`clearDeletions` are exported for hosts.
 - Tombstones exist because removing an entry from a Y.Map leaves nothing a later save can act on: the peer that removed a record persists that immediately, but if the request never lands, a full reload from the host would resurrect the row. The session leader replays each tombstone as a `_destroy` until the host confirms it, then calls `clearDeletions`. This requires the host's delete to be idempotent — as its create must be, since the same record can be sent by both the acting client and the next bulk save.
 - `bridge.ts` — `CollabBridge` keeps doc ↔ Zustand store equal. Local writes flow through the same `EditorsInner` choke points that update the store (`emitContentChange`, `applyDivision*`, the asset add/update/remove handlers, title/docinfo commits); remote transactions are translated into pure store pool actions (which never fire host persistence callbacks). Origin tags distinguish the two — anything not registered as local is remote. The doc keys assets by record id while the store pool keys them by kind+ref, so the bridge maintains its own index between the two and replays a remote `ref` change as a pool *rename*.
 - `bridge.transact(fn)` (via `collabTransact` in `Editors.tsx`) groups writes that belong together into one update — creating a division and inserting the parent `<plus:* ref/>` that points at it, or renaming an xml:id across division, record, and parent — so peers never observe a placeholder referring to a division they don't have.

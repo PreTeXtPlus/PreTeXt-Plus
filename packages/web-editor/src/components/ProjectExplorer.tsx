@@ -8,13 +8,14 @@ import FindReplacePanel from "./toc/FindReplacePanel";
 import {
   AssetsIcon,
   ExercisesIcon,
+  InteractivesIcon,
   FindIcon,
   SnippetsIcon,
   TocIcon,
 } from "./icons";
 import { buildProjectAssetView } from "../assetView";
 import { buildProjectSnippetView } from "../snippetView";
-import { buildProjectExerciseView } from "../exerciseView";
+import { buildExerciseGroupView } from "../exerciseView";
 import type { ExplorerView } from "../store/editorStore";
 import type { ProjectMatch } from "../types/projectScan";
 import { useEditorStore } from "../store/hooks";
@@ -28,6 +29,7 @@ const EXPLORER_VIEWS: {
   { view: "toc", label: "Table of contents", icon: TocIcon },
   { view: "assets", label: "Images", icon: AssetsIcon },
   { view: "exercises", label: "Exercises", icon: ExercisesIcon },
+  { view: "interactives", label: "Interactives", icon: InteractivesIcon },
   { view: "snippets", label: "Snippets", icon: SnippetsIcon },
   { view: "find", label: "Find in project", icon: FindIcon },
 ];
@@ -53,7 +55,8 @@ export interface ProjectExplorerProps {
 
 /**
  * The left sidebar: an always-visible icon rail and, beside it, the panel for
- * the selected view (Table of Contents, Images, Exercises, Snippets, Find). Clicking
+ * the selected view (Table of contents, Images, Exercises, Interactives,
+ * Snippets, Find). Clicking
  * the open view's icon collapses the panel, leaving just the rail. Views read
  * their data from the editor store.
  */
@@ -79,7 +82,7 @@ const ProjectExplorer = ({
 
   const isHidden = (view: ExplorerView) =>
     (view === "snippets" && hideSnippets) ||
-    (view === "exercises" && hideExercises) ||
+    ((view === "exercises" || view === "interactives") && hideExercises) ||
     (view === "assets" && hideAssets);
   const views = EXPLORER_VIEWS.filter(({ view }) => !isHidden(view));
   const activeView: ExplorerView = isHidden(storedView) ? "toc" : storedView;
@@ -100,7 +103,9 @@ const ProjectExplorer = ({
     activeView === "snippets"
       ? buildProjectSnippetView(divisions, projectSnippets).length
       : activeView === "exercises"
-        ? buildProjectExerciseView(divisions, projectExercises).length
+        ? buildExerciseGroupView(divisions, projectExercises, "exercises").length
+        : activeView === "interactives"
+          ? buildExerciseGroupView(divisions, projectExercises, "interactives").length
         : activeView === "assets"
           ? buildProjectAssetView(divisions, projectAssets).length
           : 0;
@@ -113,11 +118,13 @@ const ProjectExplorer = ({
   const newItemKind =
     activeView === "snippets" && canCreateSnippet
       ? ("snippet" as const)
-      : activeView === "exercises" && canCreateExercise
+      : (activeView === "exercises" || activeView === "interactives") && canCreateExercise
         ? ("exercise" as const)
         : activeView === "assets" && canCreateAsset
           ? ("asset" as const)
           : null;
+
+  const newItemName = activeView === "interactives" ? "interactive" : newItemKind;
 
   return (
     <div className="flex flex-row h-full shrink-0">
@@ -170,11 +177,17 @@ const ProjectExplorer = ({
             {newItemKind && (
               <button
                 type="button"
-                data-testid={`toc-new-${newItemKind}-btn`}
+                data-testid={`toc-new-${newItemName}-btn`}
                 className="ml-auto flex items-center justify-center w-6 h-6 p-0 border-none rounded-[3px] bg-transparent text-slate-600 cursor-pointer hover:bg-slate-200 hover:text-slate-800"
-                onClick={() => startCreate({ kind: newItemKind })}
-                aria-label={`New ${newItemKind}`}
-                title={`New ${newItemKind}`}
+                onClick={() =>
+                  startCreate(
+                    newItemKind === "exercise"
+                      ? { kind: "exercise", interactive: activeView === "interactives" }
+                      : { kind: newItemKind },
+                  )
+                }
+                aria-label={`New ${newItemName}`}
+                title={`New ${newItemName}`}
               >
                 <svg
                   width="16"
@@ -197,6 +210,9 @@ const ProjectExplorer = ({
           )}
           {activeView === "exercises" && (
             <ExerciseList canCreate={canCreateExercise} />
+          )}
+          {activeView === "interactives" && (
+            <ExerciseList canCreate={canCreateExercise} group="interactives" />
           )}
           {activeView === "assets" && (
             <AssetList canCreate={canCreateAsset} />
