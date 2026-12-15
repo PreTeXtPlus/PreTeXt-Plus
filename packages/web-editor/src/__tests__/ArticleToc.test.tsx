@@ -294,8 +294,9 @@ describe("ArticleToc division type choices", () => {
 });
 
 describe("ArticleToc expand/collapse", () => {
-  // Two unplaced divisions: a chapter heading its own two-deep subtree, and a
-  // lone section.
+  // Two unplaced subtrees: a chapter holding a section holding a subsection,
+  // and a lone section. The loose chapter also places the book's own section,
+  // which is in the document and so not unused.
   const withOrphans: Division[] = [
     ...bookDivisions,
     {
@@ -305,7 +306,7 @@ describe("ArticleToc expand/collapse", () => {
       type: "chapter",
       sourceFormat: "pretext",
       source:
-        '<chapter xml:id="loose"><title>Loose chapter</title><plus:section ref="loose-sec"/></chapter>',
+        '<chapter xml:id="loose"><title>Loose chapter</title><plus:section ref="loose-sec"/><plus:section ref="sec"/></chapter>',
     },
     {
       id: "7",
@@ -423,24 +424,24 @@ describe("ArticleToc expand/collapse", () => {
     expect(tocExpansion).not.toHaveProperty("ch");
   });
 
-  it("lists unplaced divisions shut, one row per dangling subtree", () => {
+  it("lists every unused division flat, each after the one holding it", () => {
     renderToc(false, withOrphans);
     expect(visibleTitles()).toEqual([
       "Book",
       "Chapter one",
       "Loose chapter",
+      "Loose section",
+      "Loose subsection",
       "Stray section",
     ]);
-    expect(unplacedHeader()).toHaveTextContent("2");
-  });
-
-  it("opens an unplaced subtree one level at a time", () => {
-    renderToc(false, withOrphans);
-    toggleRow("Loose chapter");
-    expect(visibleTitles()).toContain("Loose section");
-    expect(visibleTitles()).not.toContain("Loose subsection");
-    toggleRow("Loose section");
-    expect(visibleTitles()).toContain("Loose subsection");
+    expect(unplacedHeader()).toHaveTextContent("4");
+    // Nothing nests: no unused row has a chevron, and the placed section the
+    // loose chapter also holds is not repeated among them.
+    const block = screen.getByTestId("toc-unplaced");
+    for (const label of ["Loose chapter", "Loose section"]) {
+      expect(tocRow(label).querySelector("[aria-expanded]")).toBeNull();
+    }
+    expect(within(block).queryByText("A section")).toBeNull();
   });
 
   it("folds the unplaced block down to its header", () => {

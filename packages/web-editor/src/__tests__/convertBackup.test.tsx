@@ -2,6 +2,8 @@
  * Converting a division to PreTeXt keeps its original as an unplaced
  * `<id>-backup` division, and the settings drawer swaps the two versions'
  * content — for the root too, which cannot be replaced by another division.
+ * Any unplaced division can be swapped with a placed one of its type the same
+ * way, e.g. an alternative version of a section.
  *
  * @vitest-environment jsdom
  */
@@ -61,6 +63,14 @@ const divisions: Division[] = [
     sourceFormat: "latex",
     source: "Some text.\n",
   },
+  {
+    id: "3",
+    xmlId: "s1-alt",
+    title: "First, again",
+    type: "section",
+    sourceFormat: "pretext",
+    source: "<p>Other text.</p>\n",
+  },
 ];
 
 function renderEditors() {
@@ -104,6 +114,13 @@ function openSettingsOf(xmlId: string): HTMLElement {
   return screen.getByTestId("settings-drawer");
 }
 
+function swapIn(drawer: HTMLElement, partnerXmlId: string) {
+  fireEvent.change(within(drawer).getByLabelText("Swap with"), {
+    target: { value: partnerXmlId },
+  });
+  fireEvent.click(within(drawer).getByRole("button", { name: "Swap" }));
+}
+
 function convertRoot() {
   fireEvent.click(screen.getByRole("button", { name: "Convert to PreTeXt" }));
   fireEvent.click(
@@ -138,11 +155,7 @@ describe("converting a division keeps a backup to swap with", () => {
     const converted = lastChange("doc")!.source;
 
     // From the root's drawer: the LaTeX comes back, the conversion is kept.
-    fireEvent.click(
-      within(openSettingsOf("doc")).getByRole("button", {
-        name: 'Swap with backup "doc-backup"',
-      }),
-    );
+    swapIn(openSettingsOf("doc"), "doc-backup");
     expect(lastChange("doc")).toMatchObject({
       source: latexRootBody,
       sourceFormat: "latex",
@@ -157,12 +170,17 @@ describe("converting a division keeps a backup to swap with", () => {
       title: "Main <m>x</m>",
     });
 
-    // From the backup's drawer, which says what it is: forward again.
-    const drawer = openSettingsOf("doc-backup");
-    expect(drawer).toHaveTextContent('A backup of "doc"');
-    fireEvent.click(
-      within(drawer).getByRole("button", { name: 'Swap with "doc"' }),
-    );
+    // From the backup's drawer: forward again. An article goes inside no
+    // division, so it is offered no placing and no embed code.
+    const backupDrawer = openSettingsOf("doc-backup");
+    expect(
+      within(backupDrawer).queryByRole("button", { name: "Place in document" }),
+    ).toBeNull();
+    expect(
+      within(backupDrawer).queryByTestId("settings-embed-code"),
+    ).toBeNull();
+    expect(backupDrawer).toHaveTextContent("can't be placed inside it");
+    swapIn(backupDrawer, "doc");
     expect(lastChange("doc")).toMatchObject({
       source: converted,
       sourceFormat: "pretext",
@@ -171,5 +189,37 @@ describe("converting a division keeps a backup to swap with", () => {
       source: latexRootBody,
       sourceFormat: "latex",
     });
+  });
+
+  it("swaps an alternative version of a section in, and back", () => {
+    const { lastChange, fieldsOf } = renderEditors();
+
+    // The root (an article) is offered no sections; the section only sections.
+    expect(
+      within(openSettingsOf("doc")).queryByLabelText("Swap with"),
+    ).not.toBeInTheDocument();
+    const drawer = openSettingsOf("s1-alt");
+    const options = within(
+      within(drawer).getByLabelText("Swap with"),
+    ).getAllByRole("option");
+    expect(options.map((o) => o.getAttribute("value"))).toEqual(["s1"]);
+
+    swapIn(drawer, "s1");
+    expect(lastChange("s1")).toMatchObject({
+      source: "<p>Other text.</p>\n",
+      sourceFormat: "pretext",
+    });
+    expect(fieldsOf("s1")).toMatchObject({ title: "First, again" });
+    expect(lastChange("s1-alt")).toMatchObject({
+      source: "Some text.\n",
+      sourceFormat: "latex",
+    });
+
+    swapIn(openSettingsOf("s1"), "s1-alt");
+    expect(lastChange("s1")).toMatchObject({
+      source: "Some text.\n",
+      sourceFormat: "latex",
+    });
+    expect(fieldsOf("s1")).toMatchObject({ title: "First" });
   });
 });
