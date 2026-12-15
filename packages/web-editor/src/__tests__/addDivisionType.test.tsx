@@ -147,6 +147,50 @@ describe("adding a division", () => {
   });
 });
 
+// A new division is written in its parent's format, so an author working in
+// LaTeX or Markdown stays there without an extra click.
+describe("a new division's source format", () => {
+  const formatSelect = () => {
+    const label = screen.getByText("Source format").parentElement!;
+    return label.querySelector("select") as HTMLSelectElement;
+  };
+
+  const mixedBook: Division[] = [
+    {
+      id: "1",
+      xmlId: "bk",
+      title: "Book",
+      type: "book",
+      sourceFormat: "markdown",
+      source: '::frontmatter{ref="frontmatter"}\n\n::chapter{ref="ch"}',
+    },
+    { id: "2", xmlId: "frontmatter", title: "", type: "frontmatter", sourceFormat: "pretext", source: "" },
+    { id: "3", xmlId: "ch", title: "Chapter one", type: "chapter", sourceFormat: "latex", source: "" },
+  ];
+
+  it("defaults to the parent's format", () => {
+    const { added } = renderEditors(mixedBook);
+    addDivisionUnder("Chapter one");
+    expect(formatSelect().value).toBe("latex");
+    saveDraft();
+    expect(added[0].sourceFormat).toBe("latex");
+  });
+
+  it("follows the root, not the always-PreTeXt front matter, under front matter", () => {
+    renderEditors(mixedBook);
+    addDivisionUnder("Front Matter");
+    expect(formatSelect().value).toBe("markdown");
+  });
+
+  it("keeps the parent's format through a detour into front matter", () => {
+    renderEditors(mixedBook.filter((d) => d.type !== "frontmatter"));
+    addDivisionUnder("Book");
+    fireEvent.change(openTypeSelect(), { target: { value: "frontmatter" } });
+    fireEvent.change(openTypeSelect(), { target: { value: "chapter" } });
+    expect(formatSelect().value).toBe("markdown");
+  });
+});
+
 // Front and back matter are created from the root's [+] like any division,
 // but are not like one once chosen: untitled, PreTeXt, one per document, and
 // placed by rule rather than at the end.

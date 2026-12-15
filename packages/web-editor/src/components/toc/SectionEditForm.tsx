@@ -141,13 +141,13 @@ const SectionEditForm = ({
             const title = isMatterDivisionType(type)
               ? ""
               : draft.title || `New ${TYPE_FULL_LABELS[type] ?? "Section"}`;
-            const sourceFormat = isMatterDivisionType(type)
-              ? "pretext"
-              : draft.sourceFormat;
+            // The format is left as it was: front and back matter hide the
+            // field and are made PreTeXt on create (`handleDivisionCreate`),
+            // so switching back out finds the format the draft started with.
             onDraftChange(
               idFollowsTitle.current
-                ? { ...draft, type, title, sourceFormat, xmlId: deriveXmlId(type, title) }
-                : { ...draft, type, title, sourceFormat },
+                ? { ...draft, type, title, xmlId: deriveXmlId(type, title) }
+                : { ...draft, type, title },
             );
           }}
         >
