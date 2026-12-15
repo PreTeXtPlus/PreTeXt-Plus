@@ -1526,11 +1526,18 @@ const EditorsInner = (props: EditorsInnerProps) => {
     // `<book>` is not a valid choice to be offering as the default.
     const type = defaultChildDivisionType(parent?.type ?? null);
     const title = `New ${TYPE_FULL_LABELS[type] ?? "Section"}`;
+    // Write it in the parent's format, so an author working in LaTeX or
+    // Markdown stays there without reaching for the Format dropdown. Front and
+    // back matter are PreTeXt whatever the project is written in, so a preface
+    // or appendix takes the root's format instead; so does an unplaced
+    // division, which has no parent to follow.
+    const formatSource =
+      parent && !isMatterDivisionType(parent.type) ? parent : rootDivision;
     startNewDivision(parentXmlId, {
       title,
       type,
       xmlId: deriveXmlId(type, title),
-      sourceFormat: "pretext",
+      sourceFormat: formatSource?.sourceFormat ?? "pretext",
     });
   };
 
