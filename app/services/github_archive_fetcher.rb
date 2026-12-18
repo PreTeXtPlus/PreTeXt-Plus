@@ -4,8 +4,8 @@ require "ssrf_filter"
 # cannot fetch one itself: codeload.github.com only allows cross-origin reads
 # from GitHub's own render host.
 #
-# The contract is @pretextbook/import's `fetchGithubArchive` (PreTeXtBook/
-# pretext-tools#364): the wizard parses the author's link and sends a ready-made
+# The contract is @pretextbook/import's `fetchGithubArchive`:
+# the wizard parses the author's link and sends a ready-made
 # codeload URL, `https://codeload.github.com/<owner>/<repo>/zip/<ref>`. This
 # class refuses every other URL and follows no redirects, so the endpoint can
 # fetch nothing but a public GitHub archive. Unwrapping the archive's
