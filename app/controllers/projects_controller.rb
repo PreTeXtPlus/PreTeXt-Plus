@@ -1,7 +1,7 @@
 class ProjectsController < ApplicationController
   allow_unauthenticated_access only: %i[ share preview source content_file project_file content_thumbnail generated_file ]
   require_unauthenticated_access only: %i[ tryit ]
-  load_and_authorize_resource except: %i[ index owned shared new tryit preview pandoc feedback import_share create_from_template create_from_import legacy_content_file ]
+  load_and_authorize_resource except: %i[ index owned shared new tryit preview pandoc github_archive feedback import_share create_from_template create_from_import legacy_content_file ]
   skip_authorize_resource only: %i[ share content_file project_file content_thumbnail generated_file ]
   after_action :allow_iframe, only: :share
   # Rails refuses to answer a plain GET with JavaScript, so that a script tag on
@@ -20,6 +20,11 @@ class ProjectsController < ApplicationController
   # counted apart, or every share would spend one of the author's conversions.
   rate_limit to: 20, within: 10.minutes, only: :import_share, name: "import_share",
              with: -> { head :too_many_requests }
+  # Each GitHub download is up to 50 MB through this server, so it is metered
+  # like a pandoc conversion. JSON, because the wizard shows a proxy's `error`
+  # and words any other failure as a bare status.
+  rate_limit to: 20, within: 10.minutes, only: :github_archive, name: "github_archive",
+             with: -> { render json: { error: "Too many GitHub downloads in a short time. Please wait a few minutes and try again." }, status: :too_many_requests }
 
   # Conversions the lite build server accepts on #preview. Its own vocabulary,
   # which is the PreTeXt CLI's -- the editor speaks pretext-html's ("slides")
@@ -523,6 +528,18 @@ class ProjectsController < ApplicationController
   rescue StandardError => e
     Rails.logger.error("Feedback submission error: #{e.message}")
     render json: { error: "We couldn't send your feedback. Please try again." }, status: :internal_server_error
+  end
+
+  # The import wizard's "From GitHub" tab downloads through here, since a page
+  # cannot read codeload.github.com itself. The wizard has already turned the
+  # author's link into a codeload URL; GithubArchiveFetcher refuses any other.
+  # Answers with the ZIP or with `{ error }` for the wizard to show -- the
+  # contract of @pretextbook/import's `fetchGithubArchive`.
+  def github_archive
+    body = GithubArchiveFetcher.call(params[:url])
+    send_data body, type: "application/zip", disposition: "attachment", filename: "github.zip"
+  rescue GithubArchiveFetcher::FetchError => e
+    render json: { error: e.message }, status: :unprocessable_entity
   end
 
   # A pandoc conversion an author shared, from the new-project wizard or the

@@ -224,6 +224,9 @@ Rails.application.routes.draw do
       # Proxy to the lite build server's pandoc endpoint, used by the import
       # wizard. On the collection, not a member: no project exists yet.
       post "pandoc" => "projects#pandoc", as: "pandoc"
+      # Proxy for the import wizard's "From GitHub" tab: codeload.github.com
+      # cannot be read cross-origin.
+      post "github_archive" => "projects#github_archive", as: "github_archive"
       post "feedback" => "projects#feedback", as: "feedback"
       # The editor's Import dialog mails us a pandoc conversion here when the
       # author opts in to sharing it.

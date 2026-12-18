@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import ReactDOM from "react-dom/client";
-import { ImportWizard } from "@pretextbook/import/react";
+import { ImportWizard, createGithubArchiveSource } from "@pretextbook/import/react";
 import {
   projectForImportMode,
   serializeProjectToPlusPayload,
@@ -17,6 +17,7 @@ import "@pretextbook/import/react.css";
  * @typedef {Object} ImportConfig
  * @property {string} createUrl - POST target that creates the project (projects#create_from_import).
  * @property {string} pandocUrl - POST target that proxies pandoc conversions (projects#pandoc).
+ * @property {string} [githubArchiveUrl] - POST target that proxies GitHub archive downloads (projects#github_archive).
  * @property {string} [csrfToken]
  * @property {number} [assetLimit] - How many assets the account has room for; absent when unlimited.
  */
@@ -41,7 +42,7 @@ function skippedAssetsMessage(count) {
  * @returns {JSX.Element}
  */
 function ImportApp({ config }) {
-  const { createUrl, csrfToken, assetLimit } = config;
+  const { createUrl, csrfToken, assetLimit, githubArchiveUrl } = config;
 
   // Shared with the editor's Tools → Import…, so both read the same formats —
   // see `importEngines.js`.
@@ -71,6 +72,27 @@ function ImportApp({ config }) {
       onShare: buildImportShare({ context: "New project import", csrfToken }),
     }),
     [csrfToken],
+  );
+
+  // A "From GitHub" tab beside the upload drop zone. The wizard reads the
+  // author's link (a repository, a branch, or a folder of one), downloads its
+  // ZIP, and strips GitHub's wrapper folder; the result then goes through the
+  // same ZIP route as an upload. Our part is only the download itself:
+  // codeload.github.com cannot be read cross-origin, so it goes through
+  // `projects#github_archive`. Offered only when that proxy is wired, as with
+  // pandoc in `importEngines.js`.
+  const sources = useMemo(
+    () =>
+      githubArchiveUrl
+        ? [
+            createGithubArchiveSource({
+              proxyUrl: githubArchiveUrl,
+              headers: { "X-CSRF-Token": csrfToken },
+              credentials: "same-origin",
+            }),
+          ]
+        : [],
+    [githubArchiveUrl, csrfToken],
   );
 
   // `defaultImportMode` opens the review step on "Keep as LaTeX" (or Markdown)
@@ -151,6 +173,7 @@ function ImportApp({ config }) {
       onConfirm={onConfirm}
       defaultImportMode="native"
       engines={engines}
+      sources={sources}
       shareConversion={shareConversion}
     />
   );
