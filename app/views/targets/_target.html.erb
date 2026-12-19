@@ -9,6 +9,9 @@
     <p class="font-semibold text-gray-900"><%= target.name %></p>
     <p class="text-xs text-gray-500"><%= target.kind_label %></p>
   <div class="md:w-32"><%= target_state_pill(state) %></div>
+    <%# On every row, disabled with the reason on hover for non-subscribers, so the
+        feature is discoverable where builds happen. See target_auto_build_toggle. %>
+    <div class="mt-2"><%= target_auto_build_toggle(target) %></div>
   </div>
 
 

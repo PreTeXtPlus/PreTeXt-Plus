@@ -346,6 +346,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_120000) do
     t.string "slug", null: false
     t.datetime "updated_at", null: false
     t.text "publication_xml"
+    t.boolean "auto_build", default: false, null: false
     t.datetime "permanent_at"
     t.index ["project_id", "slug"], name: "index_targets_on_project_id_and_slug", unique: true
     t.index ["project_id"], name: "index_targets_on_project_id"
