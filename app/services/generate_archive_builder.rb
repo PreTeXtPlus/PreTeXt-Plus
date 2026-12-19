@@ -48,8 +48,7 @@ class GenerateArchiveBuilder
       zip.write(publication)
       zip.put_next_entry("source/main.ptx")
       zip.write(source)
-      zip.put_next_entry("#{ProjectArchiveBuilder::EXTERNAL_DIR}/#{PublicationFileBuilder::DEFAULT_BRANDLOGO}")
-      zip.write(File.binread(Rails.root.join("public", "icon.svg")))
+      PretextPlusFiles.write_to(zip, ProjectArchiveBuilder::EXTERNAL_DIR)
     end
     buffer.rewind
     buffer

@@ -9,4 +9,4 @@ json.dictionary_words @project.dictionary_words
 # has a use for it.
 #
 # Without the default logo, which is a file only a build's archive holds.
-json.publication PublicationFileBuilder.for(@project, default_logo: false).to_xml
+json.publication PublicationFileBuilder.for(@project, build: false).to_xml

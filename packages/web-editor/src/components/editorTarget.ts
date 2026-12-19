@@ -1,4 +1,4 @@
-import type { Asset, Exercise, Snippet } from "../types/editor";
+import type { Asset, Exercise, ProjectFile, Snippet } from "../types/editor";
 import type { Division } from "../types/sections";
 import type { OpenItem } from "../store/editorStore";
 
@@ -7,7 +7,8 @@ export type EditorTarget =
   | { kind: "division"; division: Division }
   | { kind: "snippet"; snippet: Snippet }
   | { kind: "exercise"; exercise: Exercise }
-  | { kind: "asset"; asset: Asset };
+  | { kind: "asset"; asset: Asset }
+  | { kind: "file"; file: ProjectFile };
 
 /**
  * Resolve the open item against the project's pools. An item that no longer
@@ -22,6 +23,7 @@ export function resolveEditorTarget(
   assets: Asset[] | undefined,
   rootDivision: Division | null,
   exercises?: Exercise[],
+  files?: ProjectFile[],
 ): EditorTarget | null {
   if (openItem.kind === "snippet") {
     const snippet = snippets?.find((s) => s.ref === openItem.ref);
@@ -29,6 +31,10 @@ export function resolveEditorTarget(
   } else if (openItem.kind === "exercise") {
     const exercise = exercises?.find((e) => e.ref === openItem.ref);
     if (exercise) return { kind: "exercise", exercise };
+  } else if (openItem.kind === "file") {
+    // Only a text file has anything to open; an upload is listed, not edited.
+    const file = files?.find((f) => f.ref === openItem.ref && !f.binary);
+    if (file) return { kind: "file", file };
   } else if (openItem.kind === "asset") {
     const asset = assets?.find((a) => a.ref === openItem.ref);
     if (asset) return { kind: "asset", asset };
@@ -53,4 +59,6 @@ export const editorTargetKey = (target: EditorTarget | null): string =>
         ? `snippet:${target.snippet.id ?? target.snippet.ref}`
         : target.kind === "exercise"
           ? `exercise:${target.exercise.id ?? target.exercise.ref}`
-          : `asset:${target.asset.id ?? target.asset.ref ?? ""}`;
+          : target.kind === "file"
+            ? `file:${target.file.id ?? target.file.ref}`
+            : `asset:${target.asset.id ?? target.asset.ref ?? ""}`;

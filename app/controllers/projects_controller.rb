@@ -1,9 +1,13 @@
 class ProjectsController < ApplicationController
-  allow_unauthenticated_access only: %i[ share preview source content_file content_thumbnail generated_file ]
+  allow_unauthenticated_access only: %i[ share preview source content_file project_file content_thumbnail generated_file ]
   require_unauthenticated_access only: %i[ tryit ]
   load_and_authorize_resource except: %i[ index owned shared new tryit preview pandoc feedback import_share create_from_template create_from_import legacy_content_file ]
-  skip_authorize_resource only: %i[ share content_file content_thumbnail generated_file ]
+  skip_authorize_resource only: %i[ share content_file project_file content_thumbnail generated_file ]
   after_action :allow_iframe, only: :share
+  # Rails refuses to answer a plain GET with JavaScript, so that a script tag on
+  # another site cannot read a signed-in user's data. A project file is public
+  # and is the same for everyone, and being loaded by a script tag is its job.
+  skip_after_action :verify_same_origin_request, only: %i[ content_file project_file ]
   rate_limit to: 25, within: 10.minutes, only: :preview,
              with: -> { render plain: "Preview limit reached. Please wait a few minutes and try again, or create an account to continue writing and save your work!", status: :too_many_requests },
              if: -> { !authenticated? }
@@ -140,13 +144,22 @@ class ProjectsController < ApplicationController
   # Create a project from an @pretextbook/import result (posted as multipart so
   # asset bytes come through as real uploads). Returns the editor URL as JSON;
   # the import wizard redirects the browser there.
+  #
+  # The wizard is told how many assets the account has room for (see
+  # projects/new) and leaves out the files past that itself, still placing them
+  # in the source, so an author can upload them later. The limit is enforced
+  # again here, since that page may be stale: whatever does not fit is dropped
+  # rather than failing the whole import on Content's quota validation, and
+  # `skipped_assets` tells the wizard how many that was, so it can say.
   def create_from_import
-    @project = Project.new(import_params)
+    attrs = import_params
+    skipped = trim_import_assets!(attrs)
+    @project = Project.new(attrs)
     @project.user = current_user
     @project.title = "Imported Project" if @project.title.blank?
     @project.set_default_docinfo if @project.docinfo.blank?
     if @project.save
-      render json: { project_url: edit_project_path(@project) }, status: :created
+      render json: { project_url: edit_project_path(@project), skipped_assets: skipped }, status: :created
     else
       render json: { errors: @project.errors.full_messages }, status: :unprocessable_entity
     end
@@ -208,9 +221,24 @@ class ProjectsController < ApplicationController
   # may precede `external/`. Looked up across every kind of content, not only
   # assets; one without a file redirects to the not-found image. `?download=1`
   # asks for the file as an attachment instead of inline.
+  #
+  # A file an interactive loads is named by its path instead, extension and all
+  # (`external/main.js`), and is looked for first; see #project_file.
   def content_file
+    file = @project.files.find_by(path: [ params[:ref], params[:format] ].compact.join("."))
+    return send_project_file(file) if file
+
     content = @project.contents.find_by!(ref: params[:ref])
     redirect_to_cdn_url params[:download].present? ? content.download_url : content.url
+  end
+
+  # GET /projects/:id/(*)/external/*path
+  #
+  # Public, like `content_file`: a file an interactive loads, by its path in the
+  # external directory (`external/dots/main.js`) -- which is where the
+  # interactive's page, in the editor's preview or a shared build, asks for it.
+  def project_file
+    send_project_file(@project.files.find_by!(path: params[:path]))
   end
 
   # GET /projects/:id/(*)/external/:ref/thumbnail
@@ -266,6 +294,7 @@ class ProjectsController < ApplicationController
     # Public like a published target, so it comes down with the rest when the owner
     # deletes their account (see Ability's Build rule).
     raise ActiveRecord::RecordNotFound if @project.user.pending_deletion?
+    noindex_unless_public(@project)
 
     # A browsable site, not merely something html-derived: redirecting a link handed to
     # students at a SCORM package would be worse than the quick build it replaces.
@@ -367,7 +396,7 @@ class ProjectsController < ApplicationController
       request.body = URI.encode_www_form(post_params)
       http.request(request)
     end
-    render html: response.body.html_safe, status: response.code
+    render html: guard_preview_page(response.body).html_safe, status: response.code
   rescue Net::OpenTimeout, Net::ReadTimeout => e
     Rails.logger.error("[preview] #{e.class}: #{e.message}")
     render plain: "The preview took too long. Please try again.", status: :gateway_timeout
@@ -527,6 +556,48 @@ class ProjectsController < ApplicationController
   end
 
   private
+    # The page the build server made, with the live preview's guard as the first thing
+    # in its <head>.
+    #
+    # This page renders on this origin, inside the editor's preview frame, so a script
+    # running in it has the viewer's session in reach -- and the source is not always
+    # the viewer's own (a collaborator's, a copied project's, one an admin was asked to
+    # look at). PreTeXt escapes an author's markup, but not the addresses they write,
+    # and `javascript:` is an address: MathJax's \href{javascript:...} makes a formula
+    # that runs it when clicked. The editor writes a guard against exactly that into
+    # the previews it renders in the browser; this is the same script
+    # (packages/web-editor/src/components/previewGuard.ts, built as preview_guard.js)
+    # for the preview it cannot render itself.
+    #
+    # A plain blocking <script>, not a module and not deferred: it has to run before
+    # the page configures MathJax. Not a sandbox, which is the one-header answer:
+    # that makes the page's origin opaque, and PreTeXt's own scripts then throw on
+    # localStorage.
+    def guard_preview_page(html)
+      return html if html.blank?
+
+      guard = helpers.javascript_include_tag("preview_guard", "data-ptx-preview-guard": "")
+      if (head = html.match(/<head\b[^>]*>/i))
+        html.dup.insert(head.end(0), guard)
+      else
+        # No <head> to open: the parser starts one at the first script it meets. After
+        # a doctype, never before it -- that would put the page in quirks mode.
+        html.dup.insert(html[/\A\s*<!doctype[^>]*>/i].to_s.length, guard)
+      end
+    end
+
+    # A file's bytes, from this app rather than by redirect to storage: the page
+    # asking is an interactive's, in a sandboxed frame with no origin of its own,
+    # so a script's `fetch` of a data file needs the CORS header storage would
+    # not send. The type is never one a browser renders as a page (see
+    # Content::FileBehavior), and is not to be guessed at.
+    def send_project_file(file)
+      response.headers["Access-Control-Allow-Origin"] = "*"
+      response.headers["X-Content-Type-Options"] = "nosniff"
+      expires_in 0, must_revalidate: true
+      send_data file.file_body, type: file.served_content_type, filename: File.basename(file.path),
+        disposition: params[:download].present? ? "attachment" : "inline"
+    end
 
     # Copies and downloads read the project's rows, which for a collaborative
     # project follow the live document only as closely as the last projection.
@@ -565,7 +636,8 @@ class ProjectsController < ApplicationController
                                   { attrs: {} }, :_destroy ] ],
         assets_attributes: [ [ :id, :ref, :kind, :file, :source, :short_description, :description, :title, :source_format, :preview_input_digest, :_destroy ] ],
         snippets_attributes: [ [ :id, :source, :source_format, :ref, :title, :_destroy ] ],
-        exercises_attributes: [ [ :id, :source, :source_format, :ref, :title, { attrs: {} }, :_destroy ] ]
+        exercises_attributes: [ [ :id, :kind, :source, :source_format, :ref, :title, { attrs: {} }, :_destroy ] ],
+        files_attributes: [ [ :id, :ref, :path, :source, :file, :_destroy ] ]
       ]
       permitted << :document_type if action_name == "create"
       params.expect(project: permitted)
@@ -584,16 +656,32 @@ class ProjectsController < ApplicationController
         :title, :docinfo, :document_type,
         divisions_attributes: [ [ :ref, :source, :source_format, :is_root, :title, :division_type,
                                   { attrs: {} } ] ],
-        assets_attributes: [ [ :ref, :kind, :title, :short_description,
+        # `source` is a file asset's `<description>`, or all there is of an
+        # authored one; `source_format` says which generator a drawn picture
+        # (a `<latex-image>`, a `<prefigure>`) is written for.
+        assets_attributes: [ [ :ref, :kind, :title, :short_description, :source, :source_format,
                                { file: [ :filename, :content_type, :data ] } ] ],
         snippets_attributes: [ [ :ref, :source, :source_format, :title ] ],
-        exercises_attributes: [ [ :ref, :source, :source_format, :title, { attrs: {} } ] ]
+        exercises_attributes: [ [ :ref, :kind, :source, :source_format, :title, { attrs: {} } ] ],
+        files_attributes: [ [ :ref, :path, :source ] ]
       ]).to_h.deep_symbolize_keys
 
       if attrs[:assets_attributes].present?
         attrs[:assets_attributes] = attrs[:assets_attributes].map { |asset| decode_import_asset(asset) }
       end
       attrs
+    end
+
+    # Drop the assets an import has no room for, and say how many. From the end:
+    # the wizard lists the pictures it lifted out of the source first, and those
+    # exist nowhere else, while a file can be uploaded again.
+    def trim_import_assets!(attrs)
+      assets = attrs[:assets_attributes]
+      room = current_user.remaining_asset_quota
+      return 0 if assets.blank? || assets.size <= room
+
+      attrs[:assets_attributes] = assets.first(room.to_i)
+      assets.size - room.to_i
     end
 
     # Swap an imported asset's base64 `file` object for something ActiveStorage

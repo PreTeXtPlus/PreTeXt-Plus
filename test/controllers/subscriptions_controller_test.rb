@@ -133,7 +133,7 @@ class SubscriptionsControllerTest < ActionDispatch::IntegrationTest
     sign_in users(:subscribed)
     portal = Struct.new(:url).new("https://billing.stripe.test/portal")
 
-    Stripe::BillingPortal::Session.stub(:create, portal) do
+    stub_stripe_client("billing_portal.sessions.create" => portal) do
       get subscription_path(pay_subscriptions(:one))
     end
 
@@ -146,10 +146,8 @@ class SubscriptionsControllerTest < ActionDispatch::IntegrationTest
     # stub both rather than hitting the API.
     def get_index
       portal = Struct.new(:url).new("https://billing.stripe.test/portal")
-      Stripe::Subscription.stub(:list, []) do
-        Stripe::BillingPortal::Session.stub(:create, portal) do
-          get subscriptions_path
-        end
+      stub_stripe_client("subscriptions.list" => stripe_list, "billing_portal.sessions.create" => portal) do
+        get subscriptions_path
       end
     end
 end

@@ -8,7 +8,7 @@ class PublishedControllerTest < ActionDispatch::IntegrationTest
     @project = projects(:two)
     @target = targets(:two_web)
     @build = builds(:two) # the target's current_build
-    attach_page(@build, "index.html", "<h1>Chapter One</h1>")
+    attach_page(@build, "index.html", "<html><head></head><body><h1>Chapter One</h1></body></html>")
     Rails.cache.clear
 
     # Published output answers only on the published origin (config.x.published_url_options);
@@ -46,6 +46,27 @@ class PublishedControllerTest < ActionDispatch::IntegrationTest
     @project.user.cancel_deletion!
     get published_file_url(@project, @target.slug, "index.html")
     assert_response :success
+  end
+
+  test "unlisted published output tells crawlers not to index it" do
+    @project.update!(visibility: :unlisted)
+    publish!
+
+    get published_file_url(@project, @target.slug, "index.html")
+    assert_response :success
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+
+    get published_url(@project, @target.slug)
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+  end
+
+  test "public published output may be indexed" do
+    publish!
+    @project.update!(visibility: :public)
+
+    get published_file_url(@project, @target.slug, "index.html")
+    assert_response :success
+    assert_nil response.headers["X-Robots-Tag"]
   end
 
   # The private-preview banner (see BuildFilesControllerTest) is only ever a reminder
@@ -137,7 +158,7 @@ class PublishedControllerTest < ActionDispatch::IntegrationTest
   test "a successful rebuild moves the published output to the new build" do
     publish!
     newer = @target.builds.create!(created_at: 1.minute.from_now)
-    attach_page(newer, "index.html", "<h1>Chapter One, revised</h1>")
+    attach_page(newer, "index.html", "<html><head></head><body><h1>Chapter One, revised</h1></body></html>")
     newer.mark!(:success)
 
     get published_file_url(@project, @target.slug, "index.html")
@@ -151,7 +172,7 @@ class PublishedControllerTest < ActionDispatch::IntegrationTest
     publish!
     superseded = @build
     newer = @target.builds.create!(created_at: 1.minute.from_now)
-    attach_page(newer, "index.html", "<h1>Newer</h1>")
+    attach_page(newer, "index.html", "<html><head></head><body><h1>Newer</h1></body></html>")
     newer.mark!(:success)
 
     # Direct build addressing requires a login at all, and the ability rule only covers

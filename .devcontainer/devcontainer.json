@@ -54,7 +54,10 @@
           "5432": { "label": "PostgreSQL", "onAutoForward": "silent" },
           "5173": { "label": "Vite (web-editor demo)", "onAutoForward": "silent" }
         }
-      }
+      },
+      "extensions": [
+        "Anthropic.claude-code"
+      ]
     },
     // The @pretextbook packages this app consumes are developed in
     // pretext-tools, which is checked out alongside it. Without this, the

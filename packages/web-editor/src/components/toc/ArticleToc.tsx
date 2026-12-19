@@ -7,7 +7,7 @@ import { canAddChildDivision } from "./divisionActions";
 
 import {
   buildDivisionTree,
-  getOrphanRoots,
+  getUnusedDivisions,
   type DivisionTreeNode,
 } from "../../sectionUtils";
 import { selectOpenDivisionId } from "../../store/editorStore";
@@ -50,8 +50,8 @@ function ancestorsOf(nodes: DivisionTreeNode[], id: string): string[] | null {
 
 /**
  * The explorer's Contents view: the document's division tree, from the root
- * down through every placed `<plus:* ref/>`, followed by the divisions the
- * document doesn't reach, each heading its own dangling subtree. A division
+ * down through every placed `<plus:* ref/>`, followed by a flat list of the
+ * divisions the document doesn't reach (`getUnusedDivisions`). A division
  * whose placeholder is commented out stays where it would go, muted and marked
  * "commented out", rather than joining the unused ones. Selecting a
  * row opens that division; its properties and structural actions live in the
@@ -88,12 +88,12 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
       ? buildDivisionTree(divisions, rootDivision.xmlId, treeOptions)
       : [];
 
-  const orphanTrees =
+  // Unused divisions are listed flat, without what they hold: a division the
+  // document places is already in the tree above, and one only an unused
+  // division holds has a row of its own here, right after it.
+  const unused =
     rootDivision && divisions
-      ? getOrphanRoots(divisions, rootDivision.xmlId, treeOptions).map((orphan) => ({
-          orphan,
-          subtree: buildDivisionTree(divisions, orphan.xmlId, treeOptions),
-        }))
+      ? getUnusedDivisions(divisions, rootDivision.xmlId, treeOptions)
       : [];
 
   // ── Expand/collapse ─────────────────────────────────────────────────────────
@@ -125,12 +125,8 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
     }
     const placed = ancestorsOf(treeNodes, activeDivisionId);
     if (placed) return { ancestors: placed, inOrphans: false };
-    for (const { orphan, subtree } of orphanTrees) {
-      const ancestors =
-        orphan.xmlId === activeDivisionId
-          ? []
-          : ancestorsOf(subtree, activeDivisionId);
-      if (ancestors) return { ancestors, inOrphans: true };
+    if (unused.some((d) => d.xmlId === activeDivisionId)) {
+      return { ancestors: [], inOrphans: true };
     }
     // Not in any tree yet (e.g. a just-created division whose ref hasn't
     // landed in its parent): left unrevealed, so it's retried once it is.
@@ -160,19 +156,23 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
   // At the end of its parent's visible subtree, which is where saving it will
   // put the `<plus:* ref/>` placeholder — so the author sees the position they
   // are about to fill rather than having the row appear somewhere else on save.
+  // A frontmatter is the exception, as it is in `insertDivisionRef`: it goes
+  // first, so its row sits straight under its parent's.
   // `after` indexes into `visibleNodes`; -1 means "directly after the root row"
   // and null means the parent isn't on screen (collapsed ancestor, or unplaced).
   const draftPlacement = (() => {
     if (!pendingNewDivision) return null;
     const parentXmlId = pendingNewDivision.parentXmlId;
     if (!parentXmlId) return { after: null, depth: 0 };
+    const first = editDraft?.type === "frontmatter";
     if (rootDivision && parentXmlId === rootDivision.xmlId) {
-      return { after: visibleNodes.length - 1, depth: 1 };
+      return { after: first ? -1 : visibleNodes.length - 1, depth: 1 };
     }
     const start = visibleNodes.findIndex(
       (n) => n.division.xmlId === parentXmlId,
     );
     if (start === -1) return null;
+    if (first) return { after: start, depth: visibleNodes[start].depth + 2 };
     let end = start;
     while (
       end + 1 < visibleNodes.length &&
@@ -227,10 +227,11 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
               // A commented-out division can still grow: its child's placeholder
               // goes in its own source, ready for when it is uncommented.
               !readOnly &&
-              canAddChildDivision(node.division, {
-                kind: "placed",
-                parentXmlId: node.parentXmlId,
-              })
+              canAddChildDivision(
+                node.division,
+                { kind: "placed", parentXmlId: node.parentXmlId },
+                rootDivision?.type,
+              )
                 ? () => addChild(node.division.xmlId)
                 : undefined
             }
@@ -245,7 +246,7 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
 
       {/* Unplaced divisions — capped below half the panel and foldable to its
           header, so a long list never crowds out the document's own tree. */}
-      {orphanTrees.length > 0 && (
+      {unused.length > 0 && (
         <div
           data-testid="toc-unplaced"
           className="shrink-0 flex flex-col max-h-[45%] min-h-0 border-t-2 border-dashed border-[#e2c97e] bg-amber-50"
@@ -263,42 +264,23 @@ const ArticleToc = ({ readOnly }: { readOnly?: boolean }) => {
               Unused divisions
             </span>
             <span className="ml-1 text-[0.68rem] font-semibold text-white bg-amber-600/70 rounded-full px-[5px] py-0 leading-[1.4] shrink-0">
-              {orphanTrees.length}
+              {unused.length}
             </span>
           </button>
           {!isOrphansCollapsed && (
             <ul className="list-none m-0 min-h-0 overflow-y-auto">
-              {orphanTrees.map(({ orphan, subtree }) => {
-                const subtreeIdsWithChildren = new Set(
-                  subtree.map((n) => n.parentXmlId).filter(Boolean) as string[],
-                );
-                return (
-                  <Fragment key={orphan.xmlId}>
-                    <SectionItem
-                      division={orphan}
-                      depth={0}
-                      isActive={activeDivisionId === orphan.xmlId}
-                      hasChildren={subtreeIdsWithChildren.has(orphan.xmlId)}
-                      isExpanded={isExpanded(orphan.xmlId)}
-                      onToggleExpand={() => toggleExpand(orphan.xmlId)}
-                      onSelect={() => selectSection(orphan.xmlId)}
-                    />
-                    {visibleRows(orphan.xmlId, subtree, isExpanded).map((node) => (
-                      <SectionItem
-                        key={node.division.xmlId}
-                        division={node.division}
-                        depth={node.depth + 1}
-                        isActive={activeDivisionId === node.division.xmlId}
-                        isCommented={node.commented}
-                        hasChildren={subtreeIdsWithChildren.has(node.division.xmlId)}
-                        isExpanded={isExpanded(node.division.xmlId)}
-                        onToggleExpand={() => toggleExpand(node.division.xmlId)}
-                        onSelect={() => selectSection(node.division.xmlId)}
-                      />
-                    ))}
-                  </Fragment>
-                );
-              })}
+              {unused.map((d) => (
+                <SectionItem
+                  key={d.xmlId}
+                  division={d}
+                  depth={0}
+                  isActive={activeDivisionId === d.xmlId}
+                  hasChildren={false}
+                  isExpanded={false}
+                  onToggleExpand={() => {}}
+                  onSelect={() => selectSection(d.xmlId)}
+                />
+              ))}
             </ul>
           )}
         </div>

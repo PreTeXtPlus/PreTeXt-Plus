@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  backupXmlId,
   canAddChildDivision,
   divisionActionEntries,
   findDivisionPlacement,
+  swapPartners,
   type DivisionActionHandlers,
 } from "../components/toc/divisionActions";
 import type { Division } from "../types/sections";
@@ -55,6 +57,18 @@ describe("findDivisionPlacement", () => {
       parentXmlId: "orph",
     });
   });
+
+  it("reads a placeholder commented out inside an unused division as unused, not commented", () => {
+    const withComment = [
+      ...pool,
+      division("wrap", "section", '<!-- <plus:subsection ref="inside"/> -->'),
+      division("inside", "subsection", "<p/>"),
+    ];
+    expect(findDivisionPlacement(withComment, "doc", "inside")).toEqual({
+      kind: "unplaced",
+      parentXmlId: "wrap",
+    });
+  });
 });
 
 describe("canAddChildDivision", () => {
@@ -87,9 +101,28 @@ describe("divisionActionEntries", () => {
     expect(labels("ex")).toEqual(["Remove from document", "Delete from project"]);
   });
 
-  it("offers an unplaced subtree's head a way back into the document", () => {
+  it("offers an unused division a way into the document, nested or not", () => {
     expect(labels("orph")).toEqual(["Place in document", "Delete from project"]);
-    expect(labels("orphchild")).toEqual(["Delete from project"]);
+    expect(labels("orphchild")).toEqual(["Place in document", "Delete from project"]);
+  });
+
+  it("offers a commented-out division no placing: uncommenting is how it goes back", () => {
+    const entries = divisionActionEntries(
+      pool[3],
+      { kind: "unplaced", parentXmlId: "doc", commented: true },
+      handlers(),
+    );
+    expect(entries.map((a) => a.label)).toEqual(["Delete from project"]);
+  });
+
+  it("never offers to place a document element inside the document", () => {
+    const spare = division("spare", "article", "<p>another article</p>");
+    const entries = divisionActionEntries(
+      spare,
+      { kind: "unplaced", parentXmlId: null },
+      handlers(),
+    );
+    expect(entries.map((a) => a.label)).toEqual(["Delete from project"]);
   });
 
   it("routes each action to its handler with the division's parent", () => {
@@ -101,5 +134,78 @@ describe("divisionActionEntries", () => {
     expect(h.unplace).toHaveBeenCalledWith("sec", "doc");
     expect(h.remove).toHaveBeenCalledWith(sec, "doc");
     expect(entries.find((a) => a.label === "Delete from project")!.danger).toBe(true);
+  });
+});
+
+describe("swapPartners", () => {
+  // doc places sec, other and notes-backup; sec was converted twice
+  // (sec-backup, sec-backup-2) and doc once (doc-backup). alt is an
+  // alternative version of a section, written unplaced. A placed division that
+  // merely ends in -backup is an ordinary placed one.
+  const swappable: Division[] = [
+    division("doc", "article", '<plus:section ref="sec"/><plus:section ref="other"/><plus:section ref="notes-backup"/><!-- <plus:section ref="hidden"/> -->'),
+    division("sec", "section", '<p>converted</p><plus:subsection ref="sub"/>'),
+    division("sub", "subsection", "<p>placed subsection</p>"),
+    division("other", "section", "<p>other</p>"),
+    division("notes-backup", "section", "<p>placed</p>"),
+    division("hidden", "section", "<p>commented out</p>"),
+    division("doc-backup", "article", '<plus:section ref="sec"/><plus:section ref="inner"/>'),
+    division("inner", "section", "<p>inside an unplaced subtree</p>"),
+    division("alt", "section", "<p>alternative</p>"),
+    division("sec-backup", "section", "<p>first</p>"),
+    division("sec-backup-2", "section", "<p>second</p>"),
+    division("loose-sub", "subsection", "<p>unplaced subsection</p>"),
+  ];
+  const partners = (xmlId: string, pool = swappable) =>
+    swapPartners(pool, "doc", pool.find((d) => d.xmlId === xmlId)!).map(
+      (d) => d.xmlId,
+    );
+
+  it("names a backup after its division, numbering past any taken", () => {
+    expect(backupXmlId("sec", new Set(["sec"]))).toBe("sec-backup");
+    expect(backupXmlId("sec", new Set(["sec-backup", "sec-backup-2"]))).toBe(
+      "sec-backup-3",
+    );
+  });
+
+  it("pairs the root with unplaced divisions of its type, both ways", () => {
+    expect(partners("doc")).toEqual(["doc-backup"]);
+    expect(partners("doc-backup")).toEqual(["doc"]);
+  });
+
+  it("offers a placed division every unused one of its type, its own backups first", () => {
+    expect(partners("sec")).toEqual(["sec-backup", "sec-backup-2", "inner", "alt"]);
+    expect(partners("other")).toEqual(["inner", "alt", "sec-backup", "sec-backup-2"]);
+    expect(partners("sub")).toEqual(["loose-sub"]);
+  });
+
+  it("offers an unused division every placed one of its type, in document order", () => {
+    expect(partners("alt")).toEqual(["sec", "other", "notes-backup"]);
+    expect(partners("sec-backup-2")).toEqual(["sec", "other", "notes-backup"]);
+    expect(partners("loose-sub")).toEqual(["sub"]);
+  });
+
+  it("offers one held by an unused division the same as any other", () => {
+    expect(partners("inner")).toEqual(["sec", "other", "notes-backup"]);
+  });
+
+  it("leaves out commented-out divisions", () => {
+    expect(partners("hidden")).toEqual([]);
+    expect(partners("sec")).not.toContain("hidden");
+    expect(partners("alt")).not.toContain("hidden");
+  });
+
+  it("leaves out a pair the swap would make a cycle of", () => {
+    // wrap places sec; swapped into sec, sec would place itself, and swapped
+    // into other it would be fine.
+    const pool = [
+      ...swappable,
+      division("wrap", "section", '<plus:subsection ref="sub"/><plus:section ref="sec"/>'),
+    ];
+    expect(partners("wrap", pool)).not.toContain("sec");
+    expect(partners("wrap", pool)).toContain("other");
+    expect(partners("sec", pool)).not.toContain("wrap");
+    // An unplaced article that places a section is no cycle for the root.
+    expect(partners("doc", pool)).toEqual(["doc-backup"]);
   });
 });

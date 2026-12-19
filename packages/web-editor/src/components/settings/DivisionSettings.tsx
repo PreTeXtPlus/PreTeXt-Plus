@@ -1,16 +1,19 @@
+import { useState } from "react";
 import clsx from "clsx";
 import type { Division, DivisionType } from "../../types/sections";
 import type { SourceFormat } from "../../types/editor";
-import { divisionRefTag } from "../../sectionUtils";
+import { divisionRefTag, isRootDivisionType } from "../../sectionUtils";
 import { useEditorStore } from "../../store/hooks";
 import {
   divisionTypeOptions,
+  isTitleOptional,
   TYPE_FULL_LABELS,
 } from "../toc/types";
 import { useDivisionActions } from "../toc/useDivisionActions";
 import {
   divisionActionEntries,
   findDivisionPlacement,
+  swapPartners,
 } from "../toc/divisionActions";
 import { canDuplicateDivision } from "../../duplicate";
 import {
@@ -18,6 +21,7 @@ import {
   EmbedCode,
   FIELD_CONTROL_CLASSES,
   SettingsActions,
+  SettingsButton,
   SettingsField,
   SettingsNote,
 } from "./settingsUi";
@@ -40,6 +44,7 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
   );
   const canDuplicate = useEditorStore((s) => s.duplicateSupport.division);
   const startDuplicate = useEditorStore((s) => s.startDuplicate);
+  const swapDivisionContents = useEditorStore((s) => s.swapDivisionContents);
   const {
     divisions,
     rootDivision,
@@ -64,11 +69,17 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
       placement.kind === "root"
         ? null
         : getDivisionType(placement.parentXmlId ?? rootDivision?.xmlId ?? null),
+    rootType: rootDivision?.type,
   });
 
+  // A preface is a "Preface" without being told so, and front matter prints
+  // no heading at all: those may be left (or made) untitled.
+  const titleOptional = isTitleOptional(division.type);
   const commitTitle = (next: string): string | void => {
     const title = next.trim();
-    if (!title) return "Enter a title, or press Escape to keep the current one.";
+    if (!title && !titleOptional) {
+      return "Enter a title, or press Escape to keep the current one.";
+    }
     if (title !== division.title) {
       return updateDivisionProperties(division.xmlId, { title });
     }
@@ -85,6 +96,46 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
         },
       ]
       : [];
+  // An unplaced division and a placed one of the same type, either way
+  // round: swapping exchanges their content, so the author can switch to the
+  // other version (and back again, to compare) — the root included. A
+  // conversion's backup is listed first for the division it was kept from.
+  const partners = swapPartners(
+    divisions ?? [],
+    rootDivision?.xmlId ?? null,
+    division,
+  );
+  const [chosenPartner, setChosenPartner] = useState<string | null>(null);
+  const partner =
+    partners.find((d) => d.xmlId === chosenPartner) ?? partners[0];
+  const typeLabel =
+    TYPE_FULL_LABELS[division.type]?.toLowerCase() ?? "division";
+  // A document element (<article>, <book>, <slideshow>) goes inside no
+  // division: it has no embed code and is never placed, only swapped.
+  const isDocumentType = isRootDivisionType(division.type);
+
+  const unplacedNote = (() => {
+    if (placement.kind !== "unplaced") return null;
+    if (placement.commented) return "Commented out: not in the document yet.";
+    const unused = isDocumentType
+      ? `This ${typeLabel} isn't used in the document, and can't be placed inside it.`
+      : "This division isn't used in the document yet.";
+    // Placing it leaves it inside the unused division too, so placing or
+    // swapping in that one later would place it twice. (A swap moves only
+    // content, so it leaves no such pair.)
+    const heldBy =
+      placement.parentXmlId !== null
+        ? ` It is inside "${placement.parentXmlId}", which isn't used either.`
+        : "";
+    const options = isDocumentType
+      ? partner
+        ? " Swap it with the document to use it instead."
+        : ""
+      : partner
+        ? ` Add it at the end of the document, paste its embed code where it belongs, or swap it with a ${typeLabel} that is used.`
+        : " Add it at the end of the document, or paste its embed code where it belongs.";
+    return unused + heldBy + options;
+  })();
   const actions = [
     ...duplicate,
     ...divisionActionEntries(division, placement, {
@@ -99,7 +150,7 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
       <SettingsField label="Title" htmlFor="division-settings-title">
         <CommitField
           id="division-settings-title"
-          placeholder="My division"
+          placeholder={titleOptional ? TYPE_FULL_LABELS[division.type] : "My division"}
           value={division.title}
           onCommit={commitTitle}
           autoSelect
@@ -142,7 +193,7 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
           mono
         />
       </SettingsField>
-      {placement.kind !== "root" && (
+      {placement.kind !== "root" && !isDocumentType && (
         <EmbedCode
           codeFor={(format) =>
             divisionRefTag(division.type, division.xmlId, format)
@@ -150,18 +201,37 @@ const DivisionSettings = ({ division, embedFormat }: DivisionSettingsProps) => {
           defaultFormat={embedFormat}
         />
       )}
-      {placement.kind === "unplaced" && (
-        <SettingsNote tone="warning">
-          {placement.commented ? (
-            "Commented out: not in the document yet."
-          ) : (
-            <>
-              This division isn't used in the document yet.
-              {placement.parentXmlId === null &&
-                " Add it at the end of the document, or paste its embed code where it belongs."}
-            </>
-          )}
-        </SettingsNote>
+      {unplacedNote && (
+        <SettingsNote tone="warning">{unplacedNote}</SettingsNote>
+      )}
+      {partner && (
+        <SettingsField label="Swap with" htmlFor="division-settings-swap">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <select
+              id="division-settings-swap"
+              className={clsx(FIELD_CONTROL_CLASSES, "min-w-0")}
+              value={partner.xmlId}
+              disabled={partners.length < 2}
+              onChange={(e) => setChosenPartner(e.target.value)}
+            >
+              {partners.map((d) => (
+                <option key={d.xmlId} value={d.xmlId}>
+                  {d.title ? `${d.xmlId} — ${d.title}` : d.xmlId}
+                </option>
+              ))}
+            </select>
+            <SettingsButton
+              className="shrink-0"
+              onClick={() => swapDivisionContents(division.xmlId, partner.xmlId)}
+            >
+              Swap
+            </SettingsButton>
+          </div>
+          <SettingsNote>
+            Exchanges the two divisions' title, content and format; each keeps
+            its ID and its place. Swap again to switch back.
+          </SettingsNote>
+        </SettingsField>
       )}
       <SettingsActions actions={actions} />
     </div>

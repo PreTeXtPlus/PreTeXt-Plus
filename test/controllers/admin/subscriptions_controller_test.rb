@@ -45,7 +45,7 @@ class Admin::SubscriptionsControllerTest < ActionDispatch::IntegrationTest
     )
 
     assert_difference -> { Pay::Stripe::Subscription.count }, 1 do
-      Stripe::Subscription.stub(:create, fake_subscription) do
+      stub_stripe_client("subscriptions.create" => fake_subscription) do
         post admin_user_subscriptions_path(target),
           params: { subscription_type_id: subscription_type.id, quantity: 3, days_until_due: 45 }
       end
@@ -122,7 +122,7 @@ class Admin::SubscriptionsControllerTest < ActionDispatch::IntegrationTest
 
     Stripe::Invoice.stub(:retrieve, fake_invoice) do
       Stripe::Invoice.stub(:pay, ->(id, **_opts) { paid_called = true; fake_invoice }) do
-        Stripe::Subscription.stub(:retrieve, fake_resynced_subscription) do
+        stub_stripe_client("subscriptions.retrieve" => fake_resynced_subscription) do
           post mark_invoice_paid_admin_user_subscription_path(users(:subscribed), subscription)
         end
       end

@@ -22,8 +22,14 @@ jobs:
       - name: Scan for common Rails security vulnerabilities using static analysis
         run: bin/brakeman --no-pager
 
+      # Advisories against dependencies warn rather than fail: a newly published
+      # advisory shouldn't turn every branch red. The annotation shows on the run
+      # and the PR; the details are in this step's log.
       - name: Scan for known security vulnerabilities in gems used
-        run: bin/bundler-audit
+        run: |
+          if ! bin/bundler-audit; then
+            echo "::warning title=Gem security advisories::bundler-audit found gems with known vulnerabilities; see the scan_ruby log."
+          fi
 
   scan_js:
     runs-on: ubuntu-latest
@@ -41,8 +47,12 @@ jobs:
       - name: Install JS dependencies
         run: npm ci
 
+      # Warns rather than fails, like bundler-audit in scan_ruby.
       - name: Scan for security vulnerabilities in JavaScript dependencies
-        run: npm audit --audit-level=high
+        run: |
+          if ! npm audit --audit-level=high; then
+            echo "::warning title=npm security advisories::npm audit found high or critical vulnerabilities; see the scan_js log."
+          fi
 
   web_editor:
     runs-on: ubuntu-latest

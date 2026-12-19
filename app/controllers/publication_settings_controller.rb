@@ -6,6 +6,9 @@
 # is on offer, and everything below is about finding the owner and letting them save.
 class PublicationSettingsController < ApplicationController
   before_action :set_owner
+  # A permanent output is never built again, so its settings would change nothing but
+  # what the modal claims the frozen build was made with.
+  before_action :refuse_permanent_target, only: [ :update, :switch ]
 
   # An overlay, so it only ever answers the frame that asks for it. Unlike the target
   # drawer, nothing links here and Turbo leaves the address bar on the page underneath, so
@@ -170,6 +173,12 @@ class PublicationSettingsController < ApplicationController
 
     # Back to the page the modal opened over, with the drawer reopened when it was an
     # output's settings being edited.
+    def refuse_permanent_target
+      return unless @owner.is_a?(Target) && @owner.permanent?
+
+      redirect_to return_path, alert: "#{@owner.name} is permanent, so its build settings can't change."
+    end
+
     def return_path
       case @owner
       when Target then project_target_path(@owner.project, @owner)

@@ -155,7 +155,7 @@ class Publication::DocumentTest < ActiveSupport::TestCase
           <directories external="/" generated="/tmp"/>
           <version include="instructor"/>
         </source>
-        <html><resources host="local"/></html>
+        <html visibility="public" embed-button="no"><resources host="local"/></html>
         <webwork server="https://ww.example.edu" pg-location="/opt/pg"/>
       </publication>
     XML
@@ -163,11 +163,13 @@ class Publication::DocumentTest < ActiveSupport::TestCase
     assert result.valid?
     assert_nil result.paths[%w[ source directories ]]
     assert_nil result.paths[%w[ html resources ]]
+    assert_equal({ "embed-button" => "no" }, result.paths[%w[ html ]][:attributes],
+                 "html/@visibility follows the project's own visibility")
     assert_empty result.paths[%w[ source ]][:attributes]
     assert_equal "instructor", result.value_at(%w[ source version ], "include"),
                  "source/version is the one part of <source> an author may set"
     assert_equal({ "server" => "https://ww.example.edu" }, result.paths[%w[ webwork ]][:attributes])
-    assert_equal 4, result.warnings.size, messages(result.warnings)
+    assert_equal 5, result.warnings.size, messages(result.warnings)
   end
 
   test "a logo is dropped for an account without subscriber benefits" do

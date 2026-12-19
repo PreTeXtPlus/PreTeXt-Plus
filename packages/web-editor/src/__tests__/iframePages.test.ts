@@ -7,6 +7,7 @@ import {
   geogebraMaterialUrl,
   IFRAME_PAGE_SANDBOX,
   markIframePages,
+  OUTSIDE_FRAME_SANDBOX,
   prepareIframePages,
   type DeliveredIframePages,
 } from '../components/iframePages'
@@ -21,6 +22,8 @@ const DESMOS_IFRAME =
 const PAGE =
   '<!DOCTYPE html>\n<html lang="en-US"><head><script src="external/board.js"></script></head>' +
   '<body><img src="generated/prefigure/graph.svg"><script>var a = "<b>" && 1;</script></body></html>\n'
+
+const EDITOR_URL = 'https://pretext.test/projects/1/edit'
 
 const pageOf = (body: string) =>
   `<!DOCTYPE html><html><head><title>t</title></head><body><section id="s">${body}</section></body></html>`
@@ -45,16 +48,80 @@ describe('markIframePages', () => {
     expect(html.match(/sandbox=/g)).toHaveLength(1)
   })
 
-  it('leaves iframes onto a service, and pages it was not given, alone', () => {
-    const html = `${JSX_IFRAME}</iframe>${DESMOS_IFRAME}</iframe>`
-    expect(markIframePages(html, {})).toBe(html)
-    expect(markIframePages(html, { 'other-if.html': PAGE })).toBe(html)
-    expect(markIframePages(html, { 'jsx1-if.html': PAGE })).toContain(DESMOS_IFRAME)
+  it('sandboxes an iframe onto another site, keeping its src and its own origin', () => {
+    const html = markIframePages(`${DESMOS_IFRAME}</iframe>`, {}, { baseUrl: EDITOR_URL })
+    expect(html).toBe(`${DESMOS_IFRAME.slice(0, -1)} sandbox="${OUTSIDE_FRAME_SANDBOX}"></iframe>`)
+    expect(OUTSIDE_FRAME_SANDBOX).toContain('allow-same-origin')
+  })
+
+  it('never lets any iframe navigate the editor', () => {
+    expect(IFRAME_PAGE_SANDBOX).not.toMatch(/allow-top-navigation/)
+    expect(OUTSIDE_FRAME_SANDBOX).not.toMatch(/allow-top-navigation/)
+    const html = markIframePages(
+      '<iframe sandbox="allow-scripts allow-top-navigation" src="https://evil.test/">',
+      {},
+      { baseUrl: EDITOR_URL },
+    )
+    expect(html).not.toContain('allow-top-navigation')
+    expect(html.match(/sandbox=/g)).toHaveLength(1)
+  })
+
+  it('gives the page sandbox to an iframe onto our own origin, or onto no site', () => {
+    const page = (src: string) =>
+      markIframePages(`<iframe src="${src}">`, {}, { baseUrl: EDITOR_URL })
+    const opaque = (src: string) => `<iframe src="${src}" sandbox="${IFRAME_PAGE_SANDBOX}">`
+    // A page the render does not have, an upload, and an absolute URL onto us.
+    expect(page('other-if.html')).toBe(opaque('other-if.html'))
+    expect(page('external/local.html')).toBe(opaque('external/local.html'))
+    expect(page('https://pretext.test/projects/1/builds/2/x.html')).toBe(
+      opaque('https://pretext.test/projects/1/builds/2/x.html'),
+    )
+    expect(page('//pretext.test/x.html')).toBe(opaque('//pretext.test/x.html'))
+    expect(page('blob:https://pretext.test/0f')).toBe(opaque('blob:https://pretext.test/0f'))
+    expect(page('data:text/html,hi')).toBe(opaque('data:text/html,hi'))
+    // Without a base, a relative URL is not taken for another site.
+    expect(markIframePages('<iframe src="x.html">', {})).toBe(opaque('x.html'))
+    // An iframe that names nothing, or carries its own document.
+    expect(markIframePages('<iframe id="a">', {})).toBe(`<iframe id="a" sandbox="${IFRAME_PAGE_SANDBOX}">`)
+    expect(markIframePages('<iframe src="https://desmos.test/" srcdoc="&lt;p&gt;">', {})).toContain(
+      `sandbox="${IFRAME_PAGE_SANDBOX}"`,
+    )
+  })
+
+  it('reads a > inside a quoted value as part of it, as the browser does', () => {
+    // How pretext-html writes `<interactive iframe="https://evil.test/?a>b"/>`.
+    const html = markIframePages('<iframe src="https://evil.test/?a>b" id="x"></iframe>', {}, { baseUrl: EDITOR_URL })
+    expect(html).toBe(
+      `<iframe src="https://evil.test/?a>b" id="x" sandbox="${OUTSIDE_FRAME_SANDBOX}"></iframe>`,
+    )
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    expect(doc.querySelector('iframe')!.getAttribute('src')).toBe('https://evil.test/?a>b')
+    expect(doc.querySelector('iframe')!.getAttribute('sandbox')).toBe(OUTSIDE_FRAME_SANDBOX)
+  })
+
+  it('sandboxes every iframe in a page, and touches nothing else', () => {
+    const html = pageOf(
+      `${JSX_IFRAME}</iframe><p>an <b>iframe</b></p><IFRAME src="https://youtube.test/embed/x" allowfullscreen=""></IFRAME>` +
+        `<iframe-viewer src="https://evil.test/"></iframe-viewer>`,
+    )
+    const doc = new DOMParser().parseFromString(
+      markIframePages(html, { 'jsx1-if.html': PAGE }, { baseUrl: EDITOR_URL }),
+      'text/html',
+    )
+    const frames = Array.from(doc.querySelectorAll('iframe'))
+    expect(frames.map((frame) => frame.getAttribute('sandbox'))).toEqual([
+      IFRAME_PAGE_SANDBOX,
+      OUTSIDE_FRAME_SANDBOX,
+    ])
+    expect(frames[1].hasAttribute('allowfullscreen')).toBe(true)
+    expect(doc.querySelector('p')!.outerHTML).toBe('<p>an <b>iframe</b></p>')
+    expect(doc.querySelector('iframe-viewer')!.hasAttribute('sandbox')).toBe(false)
   })
 
   it('is not fooled by a page named like an Object member', () => {
-    const html = '<iframe src="constructor">'
-    expect(markIframePages(html, { 'jsx1-if.html': PAGE })).toBe(html)
+    expect(markIframePages('<iframe src="constructor">', { 'jsx1-if.html': PAGE })).toBe(
+      `<iframe src="constructor" sandbox="${IFRAME_PAGE_SANDBOX}">`,
+    )
   })
 })
 
@@ -73,7 +140,10 @@ describe('a GeoGebra material', () => {
   it('is framed from geogebra.org rather than run in the sandbox', () => {
     expect(geogebraMaterialUrl(GEOGEBRA_PAGE)).toBe('https://www.geogebra.org/material/iframe/id/jybewqhg')
     const html = markIframePages('<iframe id="gg" style="width:480px" src="gg-if.html">', { 'gg-if.html': GEOGEBRA_PAGE })
-    expect(html).toBe('<iframe id="gg" style="width:480px" src="https://www.geogebra.org/material/iframe/id/jybewqhg">')
+    expect(html).toBe(
+      '<iframe id="gg" style="width:480px" src="https://www.geogebra.org/material/iframe/id/jybewqhg"' +
+        ` sandbox="${OUTSIDE_FRAME_SANDBOX}">`,
+    )
   })
 
   it('keeps its own page when there is more to it than the material', () => {

@@ -597,6 +597,19 @@ class Publication::SettingsTest < ActiveSupport::TestCase
                  Publication::Settings.new(@project).label_for(Publication::Catalog.find("epub_cover"), "gone.png")
   end
 
+  # ---- what a built site tells search engines ----
+
+  # A target's build follows its project, and so does the XML view's preview of the file.
+  test "a build's publication file carries the project's visibility" do
+    @project.update!(visibility: :public)
+    assert_match(/<html [^>]*visibility="public"/, ProjectArchiveBuilder.new(@project).publication_ptx(@target))
+    assert_match(/<html [^>]*visibility="public"/, Publication::Settings.new(@target).file_preview)
+
+    @project.update!(visibility: :private)
+    assert_match(/<html [^>]*visibility="unlisted"/, ProjectArchiveBuilder.new(@project).publication_ptx(@project))
+    assert_no_match(/visibility/, Publication::Settings.new(@user).file_preview)
+  end
+
   # ---- the brand logo, a subscriber-only pick among the project's images ----
 
   test "a subscriber's chosen logo reaches the publication file" do

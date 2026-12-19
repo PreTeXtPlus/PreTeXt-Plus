@@ -26,8 +26,9 @@ module Publication
   #               PreTeXt expects elements, or a file reference that is not a bare filename.
   #   managed  -- saved, but left out of every build, with a warning: the parts of the file
   #               PreTeXt.Plus has to control for a build to work at all (where source and
-  #               generated files live, where a site loads its JavaScript from), and the
-  #               logo for an account without subscriber benefits.
+  #               generated files live, where a site loads its JavaScript from, whether
+  #               search engines may index it), and the logo for an account without
+  #               subscriber benefits.
   #   unknown  -- saved and passed through, with a warning: an element, attribute or value
   #               PreTeXt's XSL does not read (Publication::Schema). Usually a typo; possibly
   #               an option newer than the PreTeXt this app pins.
@@ -53,6 +54,7 @@ module Publication
     MANAGED = {
       %w[ source ] => :except_version,
       %w[ html resources ] => nil,
+      %w[ html ] => %w[ visibility ],
       %w[ webwork ] => %w[ pg-location ]
     }.freeze
 

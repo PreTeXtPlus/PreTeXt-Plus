@@ -93,6 +93,14 @@ class ApplicationController < ActionController::Base
     response.headers.except! "X-Frame-Options"
   end
 
+  # Unlisted means "anyone with the link", not "anyone with a search engine": a link
+  # posted somewhere a crawler can reach would otherwise put the page in search results.
+  # A header rather than a <meta> tag, since it also covers non-HTML responses and
+  # user-authored pages we don't control the <head> of.
+  def noindex_unless_public(record)
+    response.headers["X-Robots-Tag"] = "noindex" unless record.public_visibility?
+  end
+
   def require_admin
     authorize! :manage, :admin
   end

@@ -33,6 +33,8 @@ import type { PreviewScope } from "../store/editorStore";
 import { inlinePreviewRenderer, type PreviewRenderer } from "./previewRenderer";
 import type { PtxSourceMap, SourceMapEntry } from "@pretextbook/pretext-html";
 import { rewriteGeneratedImages, type GeneratedImageResolver } from "../generators/previewImages";
+import type { ProjectFile } from "../types/editor";
+import { guardPreviewPage } from "./previewGuard";
 import {
   deliverIframePages,
   markIframePages,
@@ -52,6 +54,12 @@ interface LivePreviewProps {
    * reaches the page without re-rendering. Memoize it.
    */
   generatedImageUrl?: GeneratedImageResolver;
+  /**
+   * The files the project's interactives load. An interactive's page is given
+   * the text of the ones it names, so an edit shows without a save (see
+   * `inlineProjectFiles`).
+   */
+  projectFiles?: readonly ProjectFile[];
   /**
    * What the local renderer is given: a complete `<pretext>` document, or —
    * with {@link LivePreviewProps.fragment} — one division on its own.
@@ -416,6 +424,7 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       onScopeChange,
       renderer = inlinePreviewRenderer,
       generatedImageUrl,
+      projectFiles,
     },
     ref,
   ) => {
@@ -660,8 +669,11 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       const images = generatedImageUrl ? rewriteGeneratedImages(previewHtml, generatedImageUrl) : previewHtml;
       // An interactive's iframe names a page that exists nowhere: take the
       // `src` off and sandbox it here, before anything can request it. The
-      // page itself is set on the live iframe (see the delivery effect).
-      const rendered = markIframePages(images, previewPages);
+      // page itself is set on the live iframe (see the delivery effect). Every
+      // other iframe is sandboxed here too, so none can navigate the editor.
+      const rendered = markIframePages(images, previewPages, {
+        baseUrl: typeof document === "undefined" ? undefined : document.baseURI,
+      });
       const page =
         renderTarget === "slides"
           ? applyRevealView(rendered, revealView, revealZoom)
@@ -669,7 +681,10 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       // Unconditionally, "off" included: the print bridge keeps its answer on
       // a window property, so a page delivered without one would inherit
       // whatever the previous delivery said.
-      return applyPrintPreview(page, printoutId ?? undefined);
+      const printed = applyPrintPreview(page, printoutId ?? undefined);
+      // Last, and on every page: this document shares the editor's origin, so
+      // nothing in the source may get to run script in it (see previewGuard.ts).
+      return guardPreviewPage(printed);
     }, [previewHtml, previewPages, renderTarget, revealView, revealZoom, printoutId, generatedImageUrl]);
 
     // The interactives' pages as their iframes get them: `external/…` resolved
@@ -680,8 +695,9 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
         prepareIframePages(previewPages, {
           baseUrl: typeof document === "undefined" ? undefined : document.baseURI,
           generatedImageUrl,
+          files: projectFiles,
         }),
-      [previewPages, generatedImageUrl],
+      [previewPages, generatedImageUrl, projectFiles],
     );
 
     /** Give the page on screen its interactives; a no-op for those unchanged. */

@@ -8,6 +8,25 @@ class Build < ApplicationRecord
   has_one_attached :zip
   has_many :build_files, dependent: :destroy
 
+  # How long a private preview link works without the session that issued it. A build's
+  # output is previewed on the published origin, which has no session, so the link
+  # itself is what grants access (see BuildPreviewsController) -- and for this long it
+  # grants it to anyone holding the link. Long enough that a page left open still loads
+  # what it fetches later (knowls, the search index); short enough that a pasted link
+  # is not a way to publish.
+  PREVIEW_TOKEN_TTL = 1.hour
+
+  # What BuildFilesController puts in a preview link once the session has been checked.
+  def preview_token
+    signed_id(purpose: :preview, expires_in: PREVIEW_TOKEN_TTL)
+  end
+
+  # The build a preview token was issued for, or nil when the token has expired or is
+  # not one of ours.
+  def self.find_by_preview_token(token)
+    find_signed(token, purpose: :preview)
+  end
+
   # `canceled` is terminal but distinct from `failed`: nothing went wrong with the
   # source, the author simply stopped waiting, and a row that says Failed would send them
   # hunting through a log for an error that isn't there.
@@ -73,6 +92,11 @@ class Build < ApplicationRecord
   ANSI_ESCAPE = /\e\[[0-9;:?]*[ -\/]*[@-~]|\e\][^\a\e]*(?:\a|\e\\)?/
 
   before_validation :inherit_project_from_target
+  validate :target_not_permanent, on: :create
+  # The build a permanent target serves is the one thing its public link promises.
+  # Removing the whole output (destroyed_by_association) is still allowed; picking off
+  # its build -- which is what deleting a build or "Restore previous build" does -- is not.
+  before_destroy :keep_permanent_build, unless: :destroyed_by_association
   after_create :sync_target
   after_destroy :sync_target
 
@@ -180,6 +204,21 @@ class Build < ApplicationRecord
 
     def inherit_project_from_target
       self.project ||= target&.project
+    end
+
+    def target_not_permanent
+      errors.add(:base, "#{target.name} is permanent and can't be rebuilt") if target&.permanent?
+    end
+
+    def permanent_build?
+      target&.permanent? && target.current_build_id == id
+    end
+
+    def keep_permanent_build
+      return unless permanent_build?
+
+      errors.add(:base, "The build a permanent output serves can't be deleted")
+      throw :abort
     end
 
     def sync_target

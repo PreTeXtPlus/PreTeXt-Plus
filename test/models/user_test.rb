@@ -1,6 +1,17 @@
 require "test_helper"
 
 class UserTest < ActiveSupport::TestCase
+  test "confirmed_edu_domain_count counts distinct confirmed .edu domains" do
+    before = User.confirmed_edu_domain_count
+    password = "password123"
+    User.create!(email: "a@edu-test-one.edu", username: "edu-a", password:, confirmed_at: Time.current)
+    User.create!(email: "b@edu-test-one.edu", username: "edu-b", password:, confirmed_at: Time.current)
+    User.create!(email: "c@edu-test-two.edu", username: "edu-c", password:, confirmed_at: Time.current)
+    User.create!(email: "d@edu-test-three.edu", username: "edu-d", password:, confirmed_at: nil)
+    User.create!(email: "e@edu-test.org", username: "edu-e", password:, confirmed_at: Time.current)
+    assert_equal before + 2, User.confirmed_edu_domain_count
+  end
+
   test "downcases and strips email" do
     user = User.new(email: " DOWNCASED@EXAMPLE.COM ")
     assert_equal("downcased@example.com", user.email)
@@ -34,6 +45,17 @@ class UserTest < ActiveSupport::TestCase
     user = users(:subscribed)
     user.student_benefits_until = 1.day.from_now
     assert_equal Float::INFINITY, user.asset_quota
+  end
+
+  test "remaining_asset_quota is the room left under the limit, and never negative" do
+    user = users(:one)
+    user.admin = false
+    assert_equal 100 - user.assets.count, user.remaining_asset_quota
+
+    user.define_singleton_method(:asset_quota) { 0 }
+    assert_equal 0, user.remaining_asset_quota
+
+    assert_equal Float::INFINITY, users(:subscribed).remaining_asset_quota
   end
 
   test "student benefits grant other subscriber limits without being a paid subscription" do

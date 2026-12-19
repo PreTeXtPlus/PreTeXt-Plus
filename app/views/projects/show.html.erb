@@ -12,6 +12,9 @@
     Last edited <%= time_ago_in_words(@project.source_updated_at) %> ago
   </p>
   <% if can? :update_visibility, @project %>
+    <%# Project#permanent_targets_block_private refuses Private while a permanent output
+        exists; disabling the option says so before the author tries. %>
+    <% has_permanent = @project.targets.where.not(permanent_at: nil).exists? %>
     <%= form_with model: @project, method: :patch,
           class: "mt-2 flex items-center gap-2",
           data: { controller: "project-visibility",
@@ -19,7 +22,7 @@
                   action: "submit->project-visibility#confirm" } do |form| %>
       <%= form.label :visibility, "Visibility on your public profile", class: "text-xs text-gray-600" %>
       <%= form.select :visibility, Project.visibilities.keys.map { |v| [ v.humanize, v ] },
-            {}, { class: "rounded-md bg-white border border-gray-300 px-2 py-1 text-xs",
+            { disabled: (has_permanent && !@project.private_visibility? ? [ "private" ] : []) }, { class: "rounded-md bg-white border border-gray-300 px-2 py-1 text-xs",
                   data: { project_visibility_target: "select" } } %>
       <%= form.submit "Update",
             class: "#{button_classes(color: "gray", outlined: true)} px-2 py-1 text-xs" %>
@@ -27,6 +30,11 @@
     <p class="mt-1 text-xs text-gray-500">
       Public: listed on your profile. Unlisted: anyone with the link can see it. Private: only you and your collaborators.
     </p>
+    <% if has_permanent %>
+      <p class="mt-1 text-xs text-gray-500">
+        This project has permanent outputs, so it can't be made Private until they are removed.
+      </p>
+    <% end %>
   <% end %>
 <% end %>
 

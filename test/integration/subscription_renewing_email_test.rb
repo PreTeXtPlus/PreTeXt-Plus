@@ -32,7 +32,7 @@ class SubscriptionRenewingEmailTest < ActiveSupport::TestCase
   # default in reminders_enabled? -- SubscriptionType#stripe_price (and so #recurrence)
   # is nil in the test environment otherwise.
   def handle(event, price:, type_recurrence: nil)
-    Stripe::Price.stub(:retrieve, price) do
+    stub_stripe_client("prices.retrieve" => price) do
       if type_recurrence
         SubscriptionType.stub(:find_by, FakeType.new(type_recurrence)) do
           Pay::Stripe::Webhooks::SubscriptionRenewing.new.call(event)

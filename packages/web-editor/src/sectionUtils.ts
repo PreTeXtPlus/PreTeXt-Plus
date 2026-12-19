@@ -22,6 +22,7 @@ import { derivePretextContent } from "./contentConversion";
 import { resolveAssetRef, type GeneratedSourceIncluder } from "./assetTransforms";
 import { escapeAttribute, escapeText, unescapeAttribute } from "./xmlUtils";
 import { DEFAULT_DOENETML_VERSION, DOENET_STATIC_FALLBACK, docinfoHasDoenetml, doenetmlCdata } from "./doenet";
+import { INTERACTIVE_UNSTORED_ATTRS, isAuthoredInteractive } from "./interactives";
 import { DEFAULT_LATEX_IMAGE_PREAMBLE } from "./generators/tikz/document";
 import { findTagEnd, isNameStart, readName } from "./components/editorConfigs/xmlTags";
 
@@ -103,6 +104,51 @@ const ALL_DIVISION_TYPES: ReadonlySet<string> = new Set([
   "index",
   "colophon",
   ...SECTION_TAGS,
+]);
+
+/**
+ * The two containers that bracket a document: `<frontmatter>` (bibliographic
+ * information, the title page, then an article's abstract or a book's preface
+ * and friends) and `<backmatter>` (appendices, references, the index). A
+ * document has at most one of each and their place is fixed — frontmatter
+ * straight after the title, backmatter last — so they are created and placed
+ * by rule rather than wherever the author happens to be (see
+ * {@link insertDivisionRef}).
+ *
+ * Both are otherwise ordinary divisions: a record with a body, placed by a
+ * `<plus:frontmatter ref/>` in the root, holding its own divisions by
+ * placeholder. Their bodies are always PreTeXt — neither LaTeX nor Markdown
+ * can spell `<bibinfo>` or `<titlepage>`, and both words are LaTeX commands
+ * that mean something else.
+ */
+export type MatterDivisionType = "frontmatter" | "backmatter";
+
+const MATTER_DIVISION_TYPES: ReadonlySet<string> = new Set<MatterDivisionType>([
+  "frontmatter",
+  "backmatter",
+]);
+
+/** Whether `type` is `<frontmatter>` or `<backmatter>`. */
+export function isMatterDivisionType(
+  type: string | null | undefined,
+): type is MatterDivisionType {
+  return !!type && MATTER_DIVISION_TYPES.has(type);
+}
+
+/**
+ * The divisions that live inside front or back matter and nowhere else. With
+ * the two containers, the types neither the LaTeX nor the Markdown converter
+ * can be relied on to name (see {@link divisionToPretext}).
+ */
+const MATTER_MEMBER_TYPES: ReadonlySet<string> = new Set([
+  "preface",
+  "acknowledgement",
+  "dedication",
+  "biography",
+  "contributors",
+  "appendix",
+  "index",
+  "colophon",
 ]);
 
 function tagToType(tag: string): DocumentSectionType {
@@ -647,9 +693,10 @@ export function sanitizeXmlId(raw: string): string {
  * space in it stalled a project's saved copy for a day in November 2026.
  *
  * Equal to the Rails app's `REF_REGEX`, which `__tests__/fixtures/refs.json`
- * pins from both sides.
+ * pins from both sides. `pretext-plus` is reserved (see `RESERVED_REFS` in
+ * `idRules.ts`), so a ref that slipped past a form still never reaches a row.
  */
-export const REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+export const REF_PATTERN = /^(?!pretext-plus$)[A-Za-z_][A-Za-z0-9_-]*$/;
 
 export function isValidRef(ref: string): boolean {
   return REF_PATTERN.test(ref);
@@ -1077,7 +1124,7 @@ const COMMENT_SOURCES: Record<SourceFormat, string> = {
  * too — a renamed division's ref (see {@link renameDivisionRef}), since the
  * author means to uncomment it later and it should still resolve then.
  */
-function blankInert(
+export function blankInert(
   content: string,
   sourceFormat: SourceFormat,
   { comments = true }: { comments?: boolean } = {},
@@ -1544,6 +1591,36 @@ export function parseExerciseRefs(
   return parseRecordRefs(EXERCISE_TAG_PATTERN, content, sourceFormat);
 }
 
+/** One exercise placeholder: the record it names and the tag it places it under. */
+export interface ExercisePlacement {
+  ref: string;
+  tag: ExercisePlacementTag;
+}
+
+/**
+ * {@link parseExerciseRefs}, keeping each placeholder's tag: whether the
+ * record is placed as an exercise, a project-like, or a bare interactive.
+ */
+export function parseExercisePlacements(
+  content: string,
+  sourceFormat: SourceFormat,
+): ExercisePlacement[] {
+  const tags = `(${EXERCISE_PLACEMENT_TAGS.join("|")})`;
+  const source: Record<SourceFormat, string> = {
+    pretext: `<plus:${tags}\\b[^>]*\\bref="([^"]+)"`,
+    markdown: `::${tags}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
+    latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${tags}\\}\\{([^}]+)\\}`,
+  };
+  const re = new RegExp(source[sourceFormat], "g");
+  const scanned = blankInert(content, sourceFormat);
+  const placements: ExercisePlacement[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(scanned)) !== null) {
+    placements.push({ ref: m[2], tag: m[1] as ExercisePlacementTag });
+  }
+  return placements;
+}
+
 /** {@link renameSnippetRef}, for exercise placeholders under every placement tag. */
 export function renameExerciseRef(
   content: string,
@@ -1672,6 +1749,12 @@ export function createDivisionWithId(
   type: DivisionType,
   sourceFormat: SourceFormat = "pretext",
 ): Division {
+  // Front and back matter are untitled and PreTeXt, whatever format the
+  // placeholder naming one was written in.
+  if (isMatterDivisionType(type)) {
+    const source = createDivisionContent("pretext", type);
+    return { id: xmlId, xmlId, title: "", type, sourceFormat: "pretext", source };
+  }
   const tag = type.charAt(0).toUpperCase() + type.slice(1);
   const title = `New ${tag}`;
   const source = createDivisionContent(sourceFormat);
@@ -1683,10 +1766,38 @@ export function createDivisionWithId(
  * element (type, title, id) is built from the record, so the body holds only
  * an empty paragraph to type into for PreTeXt, and nothing at all for LaTeX
  * and Markdown, where a blank line already is one.
+ *
+ * Front and back matter hold no paragraphs of their own, so `type` gives them
+ * a different start (always PreTeXt, see {@link MatterDivisionType}): a
+ * `<frontmatter>` gets the `<bibinfo>` and `<titlepage>` the schema requires
+ * of one — and, anywhere but a book (`rootType`), the `<abstract>` an article
+ * may add — while a `<backmatter>` starts empty, since everything it holds is
+ * a division placed from the Contents tree.
  */
-export function createDivisionContent(sourceFormat: SourceFormat): string {
+export function createDivisionContent(
+  sourceFormat: SourceFormat,
+  type?: DivisionType,
+  rootType?: DivisionType | null,
+): string {
+  if (type === "frontmatter") {
+    const abstract =
+      rootType === "book" ? "" : "\n\n<abstract>\n  <p>\n\n  </p>\n</abstract>";
+    return `${FRONTMATTER_STARTER}${abstract}`;
+  }
+  if (type === "backmatter") return "";
   return sourceFormat === "pretext" ? "<p>\n\n</p>" : "";
 }
+
+/** What every `<frontmatter>` must hold: who wrote the document, and its title page. */
+const FRONTMATTER_STARTER = `<bibinfo>
+  <author>
+    <personname>Author Name</personname>
+  </author>
+</bibinfo>
+
+<titlepage>
+  <titlepage-items/>
+</titlepage>`;
 
 /**
  * Render a division-ref placeholder in `sourceFormat`'s own include syntax: a
@@ -1721,7 +1832,9 @@ export function divisionRefTag(
  * `sourceFormat`'s own include syntax.
  *
  * - When `afterXmlId` is `null` the ref is appended at the end of the body,
- *   ahead of any placed conclusion or backmatter (see `appendDivisionRef`).
+ *   ahead of any placed conclusion or backmatter (see `appendDivisionRef`) —
+ *   unless it is a `<frontmatter>`, which goes first (see
+ *   `prependDivisionRef`).
  * - When `afterXmlId` is provided the new ref is inserted immediately after
  *   that ref's placeholder.  If the named ref is not found, falls back to
  *   appending.
@@ -1743,36 +1856,98 @@ export function insertDivisionRef(
     }
   }
 
+  if (type === "frontmatter") return prependDivisionRef(content, tag, sourceFormat);
   return appendDivisionRef(content, tag, type, sourceFormat);
 }
 
 /**
- * Division types that close their parent: a `<conclusion>` follows every
- * other division, and a book's `<backmatter>` comes last.
+ * Division types that close their parent, each with its place among them: a
+ * `<conclusion>` follows every other division, and `<backmatter>` follows
+ * even that. A new placeholder goes ahead of whatever ranks above its own
+ * type, so a chapter lands before both and a conclusion before the backmatter.
  */
-const TRAILING_DIVISION_TYPES: ReadonlySet<string> = new Set([
-  "conclusion",
-  "backmatter",
+const TRAILING_DIVISION_RANK: Readonly<Record<string, number>> = {
+  conclusion: 1,
+  backmatter: 2,
+};
+
+const trailingRank = (type: string): number => TRAILING_DIVISION_RANK[type] ?? 0;
+
+/**
+ * The elements a root's body may open with ahead of its `<frontmatter>`: the
+ * rest of its title group. (The `<title>` itself is the record's, but a
+ * source that still spells one is read the same way.)
+ */
+const TITLE_GROUP_ELEMENTS: ReadonlySet<string> = new Set([
+  "title",
+  "subtitle",
+  "shorttitle",
+  "plaintitle",
 ]);
 
 /**
- * Where the part of a division's body that must stay last begins: the first
- * conclusion or backmatter, whether placed as a placeholder or written inline
- * (`<conclusion>` in PreTeXt, `\begin{conclusion}` in LaTeX), or `-1` if
- * there is none. Comments and verbatim spans are skipped, and an inline
+ * Add placeholder `tag` at the start of `content`, a division's body: where a
+ * `<frontmatter>` belongs, ahead of everything but the title group. A PreTeXt
+ * body is searched past its leading `<subtitle>` and the like; LaTeX and
+ * Markdown bodies have no such elements, so the placeholder opens them, set
+ * off by a blank line so that neither converter joins it to the paragraph
+ * that follows.
+ */
+function prependDivisionRef(
+  content: string,
+  tag: string,
+  sourceFormat: SourceFormat,
+): string {
+  if (sourceFormat !== "pretext") {
+    const body = content.replace(/^\s+/, "");
+    return body ? `${tag}\n\n${body}` : tag;
+  }
+  const scanned = blankInert(content, sourceFormat);
+  let at = 0;
+  for (;;) {
+    const open = scanned.slice(at).search(/\S/);
+    if (open === -1) break;
+    const start = at + open;
+    if (scanned[start] !== "<" || !isNameStart(scanned[start + 1])) break;
+    const name = readName(scanned, start + 1);
+    if (!TITLE_GROUP_ELEMENTS.has(name)) break;
+    const startEnd = findTagEnd(scanned, start);
+    if (scanned[startEnd - 2] === "/") {
+      at = startEnd;
+      continue;
+    }
+    const close = scanned.indexOf(`</${name}`, startEnd);
+    if (close === -1) break;
+    at = findTagEnd(scanned, close);
+  }
+  if (at === 0) {
+    const body = content.replace(/^(?:[ \t]*\r?\n)+/, "");
+    return body ? `${tag}\n${body}` : tag;
+  }
+  const rest = content.slice(at).replace(/^[ \t]*\r?\n/, "");
+  return `${content.slice(0, at)}\n${tag}${rest ? `\n${rest}` : ""}`;
+}
+
+/**
+ * Where the part of a division's body that must stay after a new placeholder
+ * begins: the first conclusion or backmatter ranked above `rank` (see
+ * {@link TRAILING_DIVISION_RANK}), whether placed as a placeholder or written
+ * inline (`<conclusion>` in PreTeXt, `\begin{conclusion}` in LaTeX), or `-1`
+ * if there is none. Comments and verbatim spans are skipped, and an inline
  * element counts only at the top level of the body, so the `<conclusion>` of
  * a `<subsection>` written inline is not mistaken for the body's own.
  */
 function trailingDivisionStart(
   content: string,
   sourceFormat: SourceFormat,
+  rank = 0,
 ): number {
   let first = -1;
   const consider = (index: number) => {
     if (first === -1 || index < first) first = index;
   };
-  const placed = parseDivisionRefSpans(content, sourceFormat).find((r) =>
-    TRAILING_DIVISION_TYPES.has(r.type),
+  const placed = parseDivisionRefSpans(content, sourceFormat).find(
+    (r) => trailingRank(r.type) > rank,
   );
   if (placed) consider(placed.index);
 
@@ -1788,7 +1963,7 @@ function trailingDivisionStart(
       } else if (isNameStart(next)) {
         const name = readName(scanned, i + 1);
         const end = findTagEnd(scanned, i);
-        if (depth === 0 && TRAILING_DIVISION_TYPES.has(name)) {
+        if (depth === 0 && trailingRank(name) > rank) {
           consider(i);
           break;
         }
@@ -1800,7 +1975,7 @@ function trailingDivisionStart(
       }
       i = scanned.indexOf("<", i);
     }
-  } else if (sourceFormat === "latex") {
+  } else if (sourceFormat === "latex" && trailingRank("conclusion") > rank) {
     const m = /\\begin\{conclusion\}/.exec(scanned);
     if (m) consider(m.index);
   }
@@ -1815,8 +1990,9 @@ function trailingDivisionStart(
  * such as a `<subtitle>` when everything after it is self-closing placeholders.
  *
  * A conclusion or backmatter still has to stay last, so the new placeholder
- * goes on the line before the first of those instead (see
- * {@link trailingDivisionStart}).
+ * goes on the line before the first of those that ranks above it instead (see
+ * {@link trailingDivisionStart}): a backmatter is appended outright, a
+ * conclusion goes ahead of a backmatter only.
  */
 function appendDivisionRef(
   content: string,
@@ -1824,9 +2000,7 @@ function appendDivisionRef(
   type: DivisionType | "division",
   sourceFormat: SourceFormat,
 ): string {
-  const at = TRAILING_DIVISION_TYPES.has(type)
-    ? -1
-    : trailingDivisionStart(content, sourceFormat);
+  const at = trailingDivisionStart(content, sourceFormat, trailingRank(type));
   if (at !== -1) {
     const lineStart = content.lastIndexOf("\n", at - 1) + 1;
     const before = content.slice(lineStart, at);
@@ -2227,6 +2401,37 @@ export function getOrphanRoots(
   return orphans.filter((d) => !referenced.has(d.xmlId));
 }
 
+/**
+ * Every division the document does not reach, as one flat list: each
+ * dangling subtree's head followed by the unreached divisions under it, depth
+ * first, so a division and what it holds stay together. A division the
+ * document does reach is never listed, even under an unreached one that also
+ * places it. Divisions that only place each other (no head) come last.
+ */
+export function getUnusedDivisions(
+  divisions: Division[],
+  rootXmlId: string,
+  options: TreeOptions = {},
+): Division[] {
+  const orphans = getOrphanedDivisions(divisions, rootXmlId, options);
+  const orphanIds = new Set(orphans.map((d) => d.xmlId));
+  const listed = new Set<string>();
+  const out: Division[] = [];
+  const add = (d: Division) => {
+    if (listed.has(d.xmlId)) return;
+    listed.add(d.xmlId);
+    out.push(d);
+  };
+  for (const head of getOrphanRoots(divisions, rootXmlId, options)) {
+    add(head);
+    for (const node of buildDivisionTree(divisions, head.xmlId, options)) {
+      if (orphanIds.has(node.division.xmlId)) add(node.division);
+    }
+  }
+  for (const d of orphans) add(d);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // A division's element: split out of source, and wrapped back around it
 // ---------------------------------------------------------------------------
@@ -2245,10 +2450,18 @@ export function getOrphanRoots(
  * LaTeX division types with no header command: `@pretextbook/latex-pretext`
  * has no `\introduction{…}`, so their LaTeX source is the body alone and the
  * element is added around the *converted* body instead.
+ *
+ * The last three are here because LaTeX does have a command by that name and
+ * it means something else: `\frontmatter`, `\backmatter` and `\appendix` are
+ * switches that take no argument, so `\appendix{Title}` converts to an
+ * untitled appendix whose first paragraph is its title.
  */
 const LATEX_HEADERLESS_TYPES: ReadonlySet<DivisionType> = new Set([
   "introduction",
   "conclusion",
+  "frontmatter",
+  "backmatter",
+  "appendix",
 ]);
 
 /** The metadata fields of a division — what its element is built from. */
@@ -3183,9 +3396,135 @@ function latexDivisionToPretext(d: Division): string {
     const xml = convertFragment(wrapDivisionSource(d), "latex", d.xmlId);
     if (nextTag(xml, 0)?.name === d.type) return setDivisionAttributes(xml, d);
   }
-  const body = convertFragment(d.source, "latex", d.xmlId);
+  const body = paragraphIfInline(convertFragment(d.source, "latex", d.xmlId));
   const title = d.title ? `<title>${convertLatexTitle(d.title)}</title>\n` : "";
   return `<${d.type}${divisionAttributeString(d)}>\n${title}${body}\n</${d.type}>`;
+}
+
+/**
+ * Elements the LaTeX converter can leave at the top of a fragment that
+ * PreTeXt allows only inside a paragraph: running-text markup, displayed
+ * math, and lists.
+ */
+const PARAGRAPH_ONLY_ELEMENTS: ReadonlySet<string> = new Set([
+  "m", "me", "men", "md", "mdn",
+  "ul", "ol", "dl",
+  "em", "alert", "term", "c", "q", "sq", "pubtitle", "articletitle", "foreign",
+  "url", "xref", "fn", "idx", "notation",
+  "abbr", "acro", "init", "delete", "insert", "stale", "taxon", "email", "kbd",
+  "latex", "tex", "xetex", "xelatex", "pretext", "webwork",
+  "nbsp", "ndash", "mdash", "ellipsis", "lq", "rq", "lsq", "rsq",
+]);
+
+/**
+ * `xml` — a converted LaTeX body — as block content. Given a single
+ * paragraph the converter returns its content alone, with no `<p>` around it
+ * (which is what makes it usable for a title, see {@link convertLatexTitle});
+ * a division's body needs the paragraph, or its element would hold bare text.
+ * Anything with running text or paragraph-only markup at its top level is
+ * therefore one paragraph's content and is wrapped; a body of several
+ * paragraphs or of blocks comes back already wrapped and is left as it is.
+ */
+function paragraphIfInline(xml: string): string {
+  let depth = 0;
+  let at = 0;
+  for (;;) {
+    const tag = nextTag(xml, at);
+    if (depth === 0) {
+      const text = xml.slice(at, tag ? tag.open : xml.length).replace(/<!--[\s\S]*?-->/g, "");
+      if (/\S/.test(text)) break;
+    }
+    if (!tag) return xml;
+    if (tag.closing) {
+      depth = Math.max(0, depth - 1);
+    } else {
+      if (depth === 0 && PARAGRAPH_ONLY_ELEMENTS.has(tag.name)) break;
+      if (!tag.selfClosing) depth++;
+    }
+    at = tag.close;
+  }
+  return `<p>\n${xml.trim()}\n</p>`;
+}
+
+/**
+ * A Markdown division's PreTeXt: its frontmatter and body converted together
+ * (see {@link wrapDivisionSource}), with two repairs for what the converter
+ * does not know about front and back matter.
+ *
+ * - It names an element it has no word for after the document's own level
+ *   (`division: preface` comes back a `<chapter>`), so a front or back matter
+ *   division's element is renamed to the type its record says.
+ * - It gathers whatever precedes a root's first division into an
+ *   `<introduction>`, the `<plus:frontmatter ref/>` an author placed first
+ *   included — which would assemble a `<frontmatter>` inside the introduction
+ *   instead of ahead of it — so that placeholder is lifted back out.
+ */
+function markdownDivisionToPretext(d: Division, wrapped: string): string {
+  let xml = convertFragment(wrapped, "markdown", d.xmlId);
+  if (isMatterDivisionType(d.type) || MATTER_MEMBER_TYPES.has(d.type)) {
+    xml = renameOuterElement(xml, d.type);
+  }
+  if (ROOT_DIVISION_TYPES.has(d.type)) xml = liftFrontmatterRef(xml);
+  return setDivisionAttributes(xml, d);
+}
+
+/** `xml` with its first element, and that element's end tag, renamed `name`. */
+function renameOuterElement(xml: string, name: string): string {
+  const tag = nextTag(xml, 0);
+  if (!tag || tag.closing || tag.name === name) return xml;
+  const renamedStart =
+    xml.slice(0, tag.open + 1) + name + xml.slice(tag.open + 1 + tag.name.length);
+  if (tag.selfClosing) return renamedStart;
+  const end = renamedStart.lastIndexOf(`</${tag.name}`);
+  if (end === -1) return xml;
+  return (
+    renamedStart.slice(0, end + 2) + name + renamedStart.slice(end + 2 + tag.name.length)
+  );
+}
+
+/** A `<plus:frontmatter ref/>` placeholder and the whitespace before it. */
+const FRONTMATTER_REF_RE = /\s*<plus:frontmatter\b[^<>]*\/>/;
+
+/**
+ * Move a `<plus:frontmatter ref/>` that sits in the root's leading
+ * `<introduction>` to just before that introduction, dropping the
+ * introduction if nothing else was in it.
+ */
+function liftFrontmatterRef(xml: string): string {
+  const root = nextTag(xml, 0);
+  if (!root || root.closing || root.selfClosing) return xml;
+  let at = root.close;
+  let intro = nextTag(xml, at);
+  // Past the title group, which the converter writes ahead of everything.
+  while (intro && !intro.closing && TITLE_GROUP_ELEMENTS.has(intro.name)) {
+    if (!intro.selfClosing) {
+      const close = xml.indexOf(`</${intro.name}`, intro.close);
+      if (close === -1) return xml;
+      at = tagEnd(xml, close);
+    } else {
+      at = intro.close;
+    }
+    intro = nextTag(xml, at);
+  }
+  if (!intro || intro.closing || intro.selfClosing || intro.name !== "introduction") return xml;
+  const introEnd = xml.indexOf("</introduction", intro.close);
+  if (introEnd === -1) return xml;
+  const inner = xml.slice(intro.close, introEnd);
+  const placed = FRONTMATTER_REF_RE.exec(inner);
+  if (!placed) return xml;
+  const indent = /[ \t]*$/.exec(xml.slice(0, intro.open))![0];
+  const rest = inner.slice(0, placed.index) + inner.slice(placed.index + placed[0].length);
+  const placeholder = placed[0].trim();
+  if (rest.trim() === "") {
+    return xml.slice(0, intro.open) + placeholder + xml.slice(tagEnd(xml, introEnd));
+  }
+  return (
+    xml.slice(0, intro.open) +
+    `${placeholder}\n${indent}` +
+    xml.slice(intro.open, intro.close) +
+    rest +
+    xml.slice(introEnd)
+  );
 }
 
 /**
@@ -3210,7 +3549,7 @@ export function divisionToPretext(division: Division): string {
 
   const xml =
     division.sourceFormat === "markdown"
-      ? setDivisionAttributes(convertFragment(wrapped, "markdown", division.xmlId), division)
+      ? markdownDivisionToPretext(division, wrapped)
       : latexDivisionToPretext(division);
 
   if (conversionCache.size >= CONVERSION_CACHE_LIMIT) conversionCache.clear();
@@ -3401,6 +3740,8 @@ const OPAQUE_ELEMENTS: ReadonlySet<string> = new Set([
   "mermaid",
   // A Doenet activity's slate holds DoenetML as escaped text (see `wrapExerciseSource`).
   "slate",
+  // An interactive's inline script (see `wrapInteractive`).
+  "script",
 ]);
 
 /** Attributes that give an element an identity PreTeXt requires to be unique. */
@@ -3664,6 +4005,11 @@ export function wrapExerciseSource(
   slateContent?: string,
 ): string {
   if (exercise.sourceFormat === "doenetml") return wrapDoenetActivity(exercise, tag, slateContent);
+  if (isAuthoredInteractive(exercise)) {
+    return tag === "interactive"
+      ? wrapInteractive(exercise)
+      : `<!-- ${exercise.ref} is an interactive: place it with <plus:interactive ref="${exercise.ref}"/> -->`;
+  }
   if (tag !== "exercise") {
     return `<!-- ${exercise.ref} is not a Doenet activity: place it with <plus:exercise ref="${exercise.ref}"/> -->`;
   }
@@ -3721,6 +4067,49 @@ function wrapDoenetActivity(
     `<dynamic>\n<statement>\n${interactive}\n</statement>\n</dynamic>\n` +
     `<static>\n${DOENET_STATIC_FALLBACK}\n</static>\n</${tag}>`
   );
+}
+
+/**
+ * An interactive's complete `<interactive>` element: its body with the element
+ * built from its fields around it, as an exercise's is — the ref as both
+ * `xml:id` and `label`, and every other attribute from `attrs` (`platform`,
+ * `aspect`, `source`, `css`, …), which are the `<interactive>`'s own. It has no
+ * `<title>`: the record's title is a name for the editor's lists.
+ *
+ * The body is the author's PreTeXt as written, slate ids included: the script
+ * finds its slates by them, so nothing here names or renames one. `source` and
+ * `css` are paths in the external directory (and URLs), as PreTeXt reads them;
+ * the files are the project's (`src/interactives/files.ts`).
+ *
+ * `width` is usually the placement's to say, and a placement's attributes are
+ * copied over these ({@link applyPlaceholderAttrs}), so one may also override
+ * the record's `aspect`.
+ */
+function wrapInteractive(exercise: Exercise): string {
+  const open = interactiveStartTag(exercise);
+  const body = exercise.source.trim();
+  return body ? `${open}>\n${body}\n</interactive>` : `${open}/>`;
+}
+
+/** `<interactive xml:id="…" label="…" …` — the start tag, up to but not including its `>`. */
+function interactiveStartTag(exercise: Pick<Exercise, "ref" | "attrs">): string {
+  const attrs: Record<string, string> = {};
+  for (const [name, value] of Object.entries(exercise.attrs ?? {})) {
+    if (!INTERACTIVE_UNSTORED_ATTRS.includes(name) && value.trim()) attrs[name] = value;
+  }
+  return `<interactive${attributePairs(exercise.ref, attrs)}`;
+}
+
+/**
+ * The element {@link wrapInteractive} builds around an interactive's body, as
+ * the lines the code editor shows, locked, around the body while the
+ * interactive is open: the start tag before, the end tag after.
+ */
+export function interactiveWrapperLines(exercise: Pick<Exercise, "ref" | "attrs">): {
+  before: string[];
+  after: string[];
+} {
+  return { before: [`${interactiveStartTag(exercise)}>`], after: ["</interactive>"] };
 }
 
 /**
@@ -3961,8 +4350,14 @@ function effectiveDocinfoXml(docinfo: string, body: string): string {
  * `lang`, when provided (a BCP-47 code like `"en-US"`), is written as
  * `@xml:lang` on the root `<pretext>` element.
  */
-function wrapInPretextDocument(body: string, docinfo: string, lang?: string): string {
-  const docinfoBlock = `${effectiveDocinfoXml(docinfo, body)}\n`;
+function wrapInPretextDocument(
+  body: string,
+  docinfo: string,
+  lang?: string,
+  /** The body the docinfo is decided by, when `body` is not all of the document. */
+  docinfoBody: string = body,
+): string {
+  const docinfoBlock = `${effectiveDocinfoXml(docinfo, docinfoBody)}\n`;
   const langAttr = lang ? ` xml:lang="${lang}"` : "";
   return ensureRootLabel(`<pretext${langAttr}>\n${docinfoBlock}${body}\n</pretext>`);
 }
@@ -3992,6 +4387,49 @@ export function assembleFullProjectSource(
 ): string {
   const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises }, new Set());
   return wrapInPretextDocument(body, docinfo, lang);
+}
+
+/**
+ * The document a division's live preview is rendered *inside of*: the whole
+ * project, as {@link assembleFullProjectSource} assembles it, except that the
+ * division being previewed is an empty element — its type, `xml:id` and
+ * attributes, and nothing in it.
+ *
+ * The renderer swaps that element for the fragment it is handed (matched by
+ * `@xml:id`), so the open division's own text in this document is never read;
+ * what it costs to include is that the document then changes on every
+ * keystroke. The renderer reuses its parse of a file whose text is unchanged,
+ * and parsing is most of what a large project's preview costs (1.5s of a 1.9s
+ * render at 850KB, measured), so leaving the open division out is what keeps
+ * that parse to once per division opened rather than once per edit. Rendered
+ * output is the same either way.
+ *
+ * The emptied element is written as PreTeXt with no title whatever the
+ * division's format: a LaTeX or Markdown title is not XML, and converting an
+ * empty body would only evict the division's real conversion from the cache.
+ *
+ * The docinfo is still decided by the whole document — a DoenetML activity in
+ * the open division must pin its version here as it does in a build.
+ */
+export function assemblePreviewContextSource(
+  divisions: Division[],
+  rootXmlId: string,
+  openXmlId: string,
+  docinfo: string,
+  assets: Asset[] = [],
+  lang?: string,
+  snippets: Snippet[] = [],
+  exercises: Exercise[] = [],
+): string {
+  const pools = { divisions, snippets, assets, exercises };
+  const emptied = divisions.map((d) =>
+    d.xmlId === openXmlId
+      ? { ...d, source: "", title: "", sourceFormat: "pretext" as const }
+      : d,
+  );
+  const body = resolveDivisionXml(rootXmlId, { ...pools, divisions: emptied }, new Set());
+  const fullBody = resolveDivisionXml(rootXmlId, pools, new Set());
+  return wrapInPretextDocument(body, docinfo, lang, fullBody);
 }
 
 // ---------------------------------------------------------------------------
@@ -4245,10 +4683,13 @@ export function wrapDivisionForPreview(
   if (ROOT_DIVISION_TYPES.has(divisionType)) {
     return wrapInPretextDocument(divisionXml, docinfo, lang);
   }
+  // Front and back matter read differently by root — a book's frontmatter
+  // holds a preface, an article's an abstract — so they take the project's.
   const wrapper: RootDivisionType =
     rootType === "slideshow"
       ? "slideshow"
-      : BOOK_CHILD_DIVISION_TYPES.has(divisionType)
+      : BOOK_CHILD_DIVISION_TYPES.has(divisionType) ||
+          (rootType === "book" && isMatterDivisionType(divisionType))
         ? "book"
         : "article";
   return wrapInPretextDocument(
@@ -4309,7 +4750,10 @@ export function assembleExercisePreviewSource(
   docinfo: string,
   lang?: string,
 ): string {
-  const body = resolveExerciseRef(exerciseRef, pools, new Set());
+  // An interactive the author writes is only ever placed bare.
+  const record = pools.exercises.find((e) => e.ref === exerciseRef);
+  const tag: ExercisePlacementTag = isAuthoredInteractive(record) ? "interactive" : "exercise";
+  const body = resolveExerciseRef(exerciseRef, pools, new Set(), tag);
   return wrapInPretextDocument(
     `<article>\n<title>${EXERCISE_PREVIEW_TITLE}</title>\n${body}\n</article>`,
     docinfo,

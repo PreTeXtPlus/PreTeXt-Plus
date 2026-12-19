@@ -7,6 +7,7 @@ import {
   assembleFullProjectSource,
   buildDivisionTree,
   getOrphanRoots,
+  getUnusedDivisions,
   parseDivisionRefEntries,
   findDivisionParent,
   insertDivisionRef,
@@ -201,5 +202,41 @@ describe('the Contents tree shows commented-out divisions in place', () => {
     expect(
       buildDivisionTree(both, 'root', { includeCommented: true }).map((n) => [n.division.xmlId, n.commented]),
     ).toEqual([['b', false]])
+  })
+})
+
+describe('getUnusedDivisions', () => {
+  // root places b. x holds x1 (unused) and b (placed); x1 holds x2. y is a
+  // lone unused section; p and q only place each other, so neither heads a
+  // subtree.
+  const pool = [
+    division('root', '<plus:section ref="b"/>', 'pretext', 'article'),
+    division('b', '<p/>'),
+    division('y', '<p/>'),
+    division('x', '<plus:section ref="x1"/><plus:section ref="b"/>'),
+    division('x1', '<plus:subsection ref="x2"/>'),
+    division('x2', '<p/>', 'pretext', 'subsection'),
+    division('p', '<plus:section ref="q"/>'),
+    division('q', '<plus:section ref="p"/>'),
+  ]
+
+  it('lists every unreached division flat, each after the one holding it', () => {
+    expect(getUnusedDivisions(pool, 'root').map((d) => d.xmlId)).toEqual([
+      'y',
+      'x',
+      'x1',
+      'x2',
+      'p',
+      'q',
+    ])
+  })
+
+  it('never lists a division the document reaches, commented-out ones included', () => {
+    const commented = [
+      division('root', '<!-- <plus:section ref="a"/> -->', 'pretext', 'article'),
+      division('a', '<p/>'),
+    ]
+    expect(getUnusedDivisions(commented, 'root', { includeCommented: true })).toEqual([])
+    expect(getUnusedDivisions(commented, 'root').map((d) => d.xmlId)).toEqual(['a'])
   })
 })

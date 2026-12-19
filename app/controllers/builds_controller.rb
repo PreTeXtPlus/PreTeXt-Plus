@@ -58,6 +58,10 @@ class BuildsController < ApplicationController
   end
 
   def create
+    if @target.permanent?
+      return reject_build("#{@target.name} is permanent and can't be rebuilt.")
+    end
+
     @build = queue_or_start_build(@target)
     # The row *is* the progress indicator: swap it into its building (or queued) state
     # in place rather than navigating to a page whose only job is to say so.
@@ -122,7 +126,10 @@ class BuildsController < ApplicationController
 
   def destroy
     target = @build.target
-    @build.destroy!
+    unless @build.destroy
+      return redirect_to project_target_path(@project, target),
+                         alert: @build.errors.full_messages.to_sentence, status: :see_other
+    end
     redirect_to project_target_path(@project, target), notice: "Build deleted.", status: :see_other
   end
 

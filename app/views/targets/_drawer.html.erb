@@ -38,7 +38,7 @@
                 form: { data: { turbo_frame: "_top" } },
                 class: "#{button_classes(color: "gray", outlined: true)} px-2.5 py-1.5 text-sm",
                 data: { turbo_confirm: "Stop this build? Nothing that is already published changes." } %>
-        <% else %>
+        <% elsif !target.permanent? %>
           <%= button_to "Rebuild", project_target_builds_path(project, target),
                 class: "#{button_classes(color: "gray", outlined: true)} px-2.5 py-1.5 text-sm" %>
         <% end %>
@@ -121,7 +121,7 @@
           build, at which point the previous one is what readers get. _top for the same
           reason as rename and remove below -- the redirect re-renders the dashboard with
           the drawer open, so both the row and this panel show the restored build. %>
-      <% if (previous = target.previous_successful_build) %>
+      <% if !target.permanent? && (previous = target.previous_successful_build) %>
         <div class="pt-1">
           <%= button_to "Restore previous build", revert_project_target_path(project, target),
                 method: :patch, form: { data: { turbo_frame: "_top" } },
@@ -150,12 +150,46 @@
             </button>
           </div>
         </div>
-        <p class="mt-2 text-xs text-gray-500">
-          Anyone with this link can read it. It always shows your latest successful build.
-        </p>
-        <%= button_to "Unpublish", publish_project_target_path(project, target),
-              method: :patch, params: { published: false },
-              class: "#{button_classes(color: "gray", outlined: true)} mt-3 px-3 py-2 text-sm" %>
+        <% if target.permanent? %>
+          <p class="mt-2 text-xs text-gray-500">
+            Published permanently on <%= target.permanent_at.to_date.to_fs(:long) %>. This link
+            will keep serving the build from <%= target.last_built_at.to_fs(:long) %>; it can't
+            be rebuilt or unpublished, only removed.
+          </p>
+        <% else %>
+          <p class="mt-2 text-xs text-gray-500">
+            Anyone with this link can read it. It always shows your latest successful build.
+          </p>
+          <%= button_to "Unpublish", publish_project_target_path(project, target),
+                method: :patch, params: { published: false },
+                class: "#{button_classes(color: "gray", outlined: true)} mt-3 px-3 py-2 text-sm" %>
+
+          <%# Irreversible, so it lives here behind a confirm rather than on the row. _top:
+              the redirect re-renders the dashboard with this drawer open. %>
+          <div class="mt-4 border-t border-gray-100 pt-4">
+            <% if can?(:make_permanent, target) %>
+              <% if target.permanent_eligible? %>
+                <%= button_to "Make permanent", make_permanent_project_target_path(project, target),
+                      method: :patch, params: { from: "drawer" }, form: { data: { turbo_frame: "_top" } },
+                      class: "#{button_classes(color: "gray", outlined: true)} px-3 py-2 text-sm",
+                      data: { turbo_confirm: make_permanent_confirm(target) } %>
+              <% end %>
+              <p class="mt-1 text-xs text-gray-500">
+                <% if target.permanent_eligible? %>
+                  Freeze this output so its public link always serves this exact build, for
+                  citing or archiving. This can't be undone.
+                <% else %>
+                  Once the latest build has finished, you can make this output permanent.
+                <% end %>
+              </p>
+            <% elsif target.project.user_id == current_user&.id %>
+              <p class="text-xs text-gray-500">
+                Subscribers can make a published output permanent, freezing its public link
+                on one build for good.
+              </p>
+            <% end %>
+          </div>
+        <% end %>
       <% elsif target.current_build.present? %>
         <%# _top because escalating visibility redirects (see targets#publish) rather than
             streaming the usual row/drawer update -- inside this frame that redirect would
@@ -248,31 +282,37 @@
         Renaming won't change the public link, so links you've shared keep working.
       </p>
 
-      <div class="mt-4">
-        <%= target_auto_build_toggle(target) %>
-        <p class="mt-1 text-xs text-gray-500">
-          Will rebuild automatically a few minutes after an editing session if you do not
-          manually build first.
-          <% if !target.auto_build_available? && project.user == current_user %>
-            Auto-build is a subscriber feature.
-            <%= link_to "Subscribe", subscriptions_path, class: "text-blue-600 hover:underline",
-                  data: { turbo_frame: "_top" } %>
-            to turn it on.
-          <% end %>
-        </p>
-      </div>
+      <%# Not for a permanent output: it is never built again, so there is nothing to
+          rebuild automatically and nothing for settings to change. %>
+      <% unless target.permanent? %>
+        <div class="mt-4">
+          <%= target_auto_build_toggle(target) %>
+          <p class="mt-1 text-xs text-gray-500">
+            Will rebuild automatically a few minutes after an editing session if you do not
+            manually build first.
+            <% if !target.auto_build_available? && project.user == current_user %>
+              Auto-build is a subscriber feature.
+              <%= link_to "Subscribe", subscriptions_path, class: "text-blue-600 hover:underline",
+                    data: { turbo_frame: "_top" } %>
+              to turn it on.
+            <% end %>
+          </p>
+        </div>
 
-            <%# Opens over the drawer -- the modal's frame is in the layout, not in here, so
-          this panel is still underneath when it closes. %>
-      <%= link_to "Build settings",
-            edit_project_target_publication_settings_path(project, target),
-            data: { turbo_frame: "modal" },
-            class: "#{button_classes(color: "gray", outlined: true)} mt-2 inline-block px-3 py-2 text-sm" %>
+        <%# Opens over the drawer -- the modal's frame is in the layout, not in here, so
+            this panel is still underneath when it closes. %>
+        <%= link_to "Build settings",
+              edit_project_target_publication_settings_path(project, target),
+              data: { turbo_frame: "modal" },
+              class: "#{button_classes(color: "gray", outlined: true)} mt-2 inline-block px-3 py-2 text-sm" %>
+      <% end %>
 
       <%= button_to "Remove this output", project_target_path(project, target), method: :delete,
             form: { data: { turbo_frame: "_top" } },
             class: "mt-4 cursor-pointer text-sm text-red-700 hover:underline",
-            data: { turbo_confirm: "Remove “#{target.name}” and its #{pluralize(target.builds.size, 'build')}?" } %>
+            data: { turbo_confirm: target.permanent? ?
+                      "Remove “#{target.name}”? It is permanent: its public link will stop working for good." :
+                      "Remove “#{target.name}” and its #{pluralize(target.builds.size, 'build')}?" } %>
     </div>
   </div>
 </div>

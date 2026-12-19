@@ -99,6 +99,13 @@ class TargetTest < ActiveSupport::TestCase
     assert_equal "instructor-pdf.pdf", target.output_filename
   end
 
+  # The reserved ref names a folder the app serves inside every build; a slug derived
+  # from it steps aside rather than failing validation over a name the author chose.
+  test "a slug never takes a reserved ref" do
+    target = projects(:one).targets.create!(kind: "pdf", name: "PreTeXt Plus")
+    assert_equal "pretext-plus-2", target.slug
+  end
+
   test "a name is free text, unlike the slug it produces" do
     target = projects(:one).targets.create!(name: "Marta’s “big” print run!", kind: "pdf")
 

@@ -53,12 +53,13 @@ export type DivisionType =
   | "solutions"
   | "reading-questions"
   | "paragraphs"
-  // Front and back matter. A book imported by `@pretextbook/import` splits at
-  // these too, so the editor has to at least *recognise* them — a
-  // `<plus:preface ref="…"/>` it cannot parse is a division record with
-  // nothing pointing at it, which the TOC shows as orphaned. They are
-  // deliberately absent from `SECTION_TAGS` in `sectionUtils.ts`: the editor's
-  // own splitter does not cut a pasted document at them.
+  // Front and back matter. `frontmatter` and `backmatter` are divisions the
+  // root places like any other, created from the Contents tree and holding
+  // the rest of these by placeholder (see `isMatterDivisionType` in
+  // `sectionUtils.ts` for what sets the two apart). A book imported by
+  // `@pretextbook/import` splits at all of them too. They are deliberately
+  // absent from `SECTION_TAGS` in `sectionUtils.ts`: the editor's own splitter
+  // does not cut a pasted document at them.
   | "frontmatter"
   | "preface"
   | "acknowledgement"

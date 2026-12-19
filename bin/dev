@@ -14,4 +14,44 @@ if [ -n "$CODESPACE_NAME" ] && [ -n "$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN" 
   export FULL_BUILD_CALLBACK_HOST="${FULL_BUILD_CALLBACK_HOST:-${CODESPACE_NAME}-${PORT}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}}"
 fi
 
+# In a Codespace, a port that was forwarded before anything listened on it
+# (listed in devcontainer.json's forwardPorts, or restored from the previous
+# session after a restart) often never connects: the URL hangs until the port's
+# visibility is toggled in the Ports panel. Do that toggle automatically once
+# Rails is accepting connections, ending on whatever visibility it had.
+# Set SKIP_PORT_REFRESH=1 to turn this off.
+refresh_codespace_port() {
+  # Wait (up to ~2 minutes) for the server to accept connections.
+  tries=0
+  until curl -s -o /dev/null --max-time 2 "http://localhost:${PORT}/"; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 60 ] && return 0
+    # Give up if foreman (which replaces this script, keeping its PID) is gone.
+    kill -0 "$dev_pid" 2>/dev/null || return 0
+    sleep 2
+  done
+
+  current=$(gh codespace ports -c "$CODESPACE_NAME" --json sourcePort,visibility \
+    --jq ".[] | select(.sourcePort == ${PORT}) | .visibility" 2>/dev/null)
+  # Not forwarded yet: VS Code will forward it fresh, which works fine.
+  [ -z "$current" ] && return 0
+
+  if [ "$current" = "private" ]; then other="public"; else other="private"; fi
+  if gh codespace ports visibility "${PORT}:${other}" -c "$CODESPACE_NAME" >/dev/null 2>&1 &&
+     sleep 1 &&
+     gh codespace ports visibility "${PORT}:${current}" -c "$CODESPACE_NAME" >/dev/null 2>&1; then
+    echo "bin/dev: refreshed Codespace forwarding for port ${PORT} (visibility: ${current})"
+  else
+    echo "bin/dev: could not refresh forwarding for port ${PORT}; if the URL won't load, toggle the port's visibility in the Ports panel"
+  fi
+}
+
+if [ -n "$CODESPACE_NAME" ] && [ -z "$SKIP_PORT_REFRESH" ] && command -v gh >/dev/null 2>&1; then
+  dev_pid=$$
+  # Double-fork so the refresher is not a child of foreman (which takes over
+  # this PID below): foreman treats any child exiting as a reason to shut
+  # everything down.
+  ( refresh_codespace_port & )
+fi
+
 exec foreman start -f Procfile.dev --env /dev/null "$@"

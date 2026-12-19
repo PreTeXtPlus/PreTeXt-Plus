@@ -24,7 +24,7 @@ interface ConvertToPretextDialogProps {
   sourceFormat: SourceFormat;
   /** The already-converted PreTeXt to display (read-only) on the right. */
   pretextSource: string;
-  /** Called when the user confirms creating a converted PreTeXt division. */
+  /** Called when the user confirms converting the division. */
   onConfirm: () => void;
   /** Called when the dialog should close without converting. */
   onClose: () => void;
@@ -54,8 +54,9 @@ const FORMAT_LANGUAGES: Record<SourceFormat, string> = {
 };
 
 /**
- * Confirmation dialog shown before converting a non-PreTeXt division into a
- * new PreTeXt division. Displays both sources side-by-side for review.
+ * Confirmation dialog shown before converting a non-PreTeXt division to
+ * PreTeXt in place (its original is kept as a backup division). Displays both
+ * sources side-by-side for review.
  */
 const ConvertToPretextDialog = ({
   source,
@@ -93,8 +94,9 @@ const ConvertToPretextDialog = ({
               Convert division to PreTeXt
             </DialogTitle>
             <DialogCopy>
-              Add a new PreTeXt division using the converted source below. Your
-              current {sourceLabel} division will remain unchanged.
+              Replace this division's source with the converted PreTeXt below.
+              Your {sourceLabel} source is kept as an unplaced backup division;
+              its settings let you swap it back in, and out again to compare.
             </DialogCopy>
           </div>
           <DialogClose onClick={onClose} aria-label="Close convert to PreTeXt dialog">
@@ -137,7 +139,7 @@ const ConvertToPretextDialog = ({
             Cancel
           </DialogButton>
           <DialogButton variant="primary" onClick={handleConfirm}>
-            Create PreTeXt copy
+            Convert
           </DialogButton>
         </DialogActions>
       </Dialog>

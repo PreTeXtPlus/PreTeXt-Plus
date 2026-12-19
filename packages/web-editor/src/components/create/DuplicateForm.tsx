@@ -6,6 +6,8 @@ import { sanitizeXmlId, slugifyTitle, uniqueRef } from "../../sectionUtils";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import { copySource, copyTitle, projectXmlIds } from "../../duplicate";
 import { generatorFor } from "../../generators";
+import { isAuthoredInteractive } from "../../interactives";
+import type { XmlIdRename } from "@pretextbook/import";
 import { FIELD_CONTROL_CLASSES, SettingsButton, SettingsField, SettingsNote } from "../settings/settingsUi";
 
 /** What the author settled on for the copy, and the source it starts with. */
@@ -13,6 +15,8 @@ export interface DuplicateFields {
   ref: string;
   title: string;
   source: string;
+  /** The ids inside the source renamed to keep them unique; an interactive's scripts follow them. */
+  renamed: XmlIdRename[];
 }
 
 export interface DuplicateFormProps {
@@ -38,6 +42,8 @@ interface Original {
   titleRequired: boolean;
   /** What the copy keeps that the form doesn't show, for the note. */
   note: string;
+  /** Scripts name ids inside the source, and are updated when one is renamed. */
+  hasScripts?: boolean;
 }
 
 const NOT_PLACED =
@@ -57,6 +63,8 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
   const takenRefs = useTakenRefs();
 
   const original = useMemo((): Original | null => {
+    // A file is not duplicated on its own: it belongs to its interactive.
+    if (of.kind === "file") return null;
     switch (of.kind) {
       case "division": {
         const d = divisions?.find((x) => x.xmlId === of.ref);
@@ -79,9 +87,17 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
       }
       case "exercise": {
         const e = exercises?.find((x) => x.ref === of.ref);
-        return e
-          ? { ref: e.ref, title: e.title ?? "", source: e.source, sourceFormat: e.sourceFormat, titleRequired: false, note: NOT_PLACED }
-          : null;
+        if (!e) return null;
+        const interactive = isAuthoredInteractive(e);
+        return {
+          ref: e.ref,
+          title: e.title ?? "",
+          source: e.source,
+          sourceFormat: e.sourceFormat,
+          titleRequired: false,
+          note: interactive ? `The copy gets its own copy of each of its files. ${NOT_PLACED}` : NOT_PLACED,
+          hasScripts: interactive,
+        };
       }
       case "asset": {
         const a = assets?.find((x) => x.ref === of.ref);
@@ -174,6 +190,7 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
         // An asset is always shown by a title, so a blank one is its ref.
         title: trimmedTitle || (of.kind === "asset" ? sanitizedRef : ""),
         source: copied.source,
+        renamed: copied.renamed,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to make the copy.");
@@ -226,7 +243,7 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
               <code>{r.from}</code> → <code>{r.to}</code>
             </span>
           ))}
-          .
+          .{original.hasScripts && " Its scripts are updated to match."}
         </SettingsNote>
       )}
       {error && (

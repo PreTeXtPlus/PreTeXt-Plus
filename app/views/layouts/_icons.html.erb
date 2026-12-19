@@ -1,0 +1,7 @@
+<%# favicon.* is the simplified mark for small settings such as browser tabs. icon.* is
+    the detailed one for home screen and desktop shortcuts, which read the touch icon
+    and the manifest. Keep icon.* out of rel="icon", or browsers may use it in tabs. %>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.png">
+<%= tag.link rel: "manifest", href: pwa_manifest_path(format: :json) %>

@@ -100,11 +100,16 @@ class ProjectArchiveBuilder
         zip.write(asset.file.download)
       end
 
-      # The PreTeXt.Plus logo every publication file points at unless a subscriber has
-      # chosen their own -- see PublicationFileBuilder::DEFAULT_BRANDLOGO for why it has a
-      # directory to itself.
-      zip.put_next_entry("#{EXTERNAL_DIR}/#{PublicationFileBuilder::DEFAULT_BRANDLOGO}")
-      zip.write(File.binread(Rails.root.join("public", "icon.svg")))
+      # What the interactives load, each where its interactive's `@source` (or
+      # `@css`, or a slate) says it is.
+      @project.files.each do |file|
+        zip.put_next_entry("#{EXTERNAL_DIR}/#{file.path}")
+        zip.write(file.file_body)
+      end
+
+      # The app's own files a build needs: the logo every publication file points at --
+      # see PublicationFileBuilder::DEFAULT_BRANDLOGO for why it has a directory to itself.
+      PretextPlusFiles.write_to(zip, EXTERNAL_DIR)
     end
     buffer.rewind
     buffer

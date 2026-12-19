@@ -24,7 +24,7 @@ class PublishedController < ApplicationController
   before_action :load_published_build
 
   def show
-    serve_build_file(@build, params[:relative_path])
+    serve_build_file(@build, params[:relative_path], permanent_since: @target.permanent_at)
   end
 
   # Lands a visitor on the target's entry point -- index.html for a site, the artifact
@@ -67,5 +67,6 @@ class PublishedController < ApplicationController
       raise ActiveRecord::RecordNotFound if @build.nil?
 
       authorize! :read, @build
+      noindex_unless_public(@project)
     end
 end

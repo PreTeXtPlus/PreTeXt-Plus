@@ -104,6 +104,7 @@ interface CodeEditorMenuProps {
   onOpenSnippets?: () => void;
   /** If provided, a "New Exercise…" item is shown (PreTeXt mode only). */
   onOpenExercises?: () => void;
+  onOpenInteractives?: () => void;
   /** Opens the assembled-source modal. */
   onShowFullSource: () => void;
   /** If provided, a "Find in Project…" item is shown after Monaco's own Find/Replace. */
@@ -204,6 +205,7 @@ const CodeEditorMenu: React.FC<CodeEditorMenuProps> = ({
   onOpenSnippets,
   hideSnippets,
   onOpenExercises,
+  onOpenInteractives,
   hideExercises,
   onShowFullSource,
   onOpenFindInProject,
@@ -417,6 +419,7 @@ const CodeEditorMenu: React.FC<CodeEditorMenuProps> = ({
           onOpenSnippets,
           hideSnippets,
           onOpenExercises,
+          onOpenInteractives,
           hideExercises,
           onShowFullSource,
         });
@@ -440,7 +443,7 @@ const CodeEditorMenu: React.FC<CodeEditorMenuProps> = ({
             key: "convert-to-pretext",
             label: "Convert to PreTeXt",
             title:
-              "Make a PreTeXt copy of this division (the original is kept)",
+              "Convert this division to PreTeXt (the original is kept as a backup)",
             disabled: canConvertToPretext === false,
             onSelect: onConvertToPretext,
           } as MenuEntry,

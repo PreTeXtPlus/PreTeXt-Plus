@@ -2,6 +2,9 @@ require "test_helper"
 
 class ProjectsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+
+  # The <script> ProjectsController#preview adds to a page the build server made.
+  PREVIEW_GUARD_TAG = %r{<script [^>]*data-ptx-preview-guard[^>]*></script>}
   setup do
     @project = projects(:one)
     @user = users(:one)
@@ -355,12 +358,23 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_match "quick build", response.body
   end
 
+  test "share keeps an unlisted project's quick build out of search engines" do
+    @project.update!(visibility: :unlisted)
+    @project.update_column(:html_source, "<h1>quick build</h1>")
+
+    get share_project_url(@project)
+    follow_redirect!
+
+    assert_response :success
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+  end
+
   test "share redirects to the published output once there is one" do
     target = @project.targets.first
     build = target.builds.create!
     build.mark!(:success)
     build.build_files.create!(relative_path: "index.html")
-      .blob.attach(io: StringIO.new("<h1>published</h1>"), filename: "index.html", content_type: "text/html")
+      .blob.attach(io: StringIO.new("<html><head></head><body><h1>published</h1></body></html>"), filename: "index.html", content_type: "text/html")
     target.update!(published: true)
 
     get share_project_url(@project)
@@ -429,6 +443,56 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
   #
   # A content's file and thumbnail, by ref. Public, because published builds'
   # <image source> and the editor's previews both resolve through them.
+
+  test "a file an interactive loads is served by its path, to anyone, as text that is not a page" do
+    @project.files.create!(path: "dots/main.js", source: "draw();\n")
+    @project.files.create!(path: "top.css", source: "body { margin: 0 }\n")
+    @project.files.create!(path: "dots/board.jc", source: "A = point(1, 1);")
+    sign_out :user
+
+    get project_file_project_path(@project, path: "dots/main.js")
+    assert_response :success
+    assert_equal "draw();\n", response.body
+    assert_equal "text/javascript", response.media_type
+    assert_equal "*", response.headers["Access-Control-Allow-Origin"]
+    assert_equal "nosniff", response.headers["X-Content-Type-Options"]
+
+    # One segment is the assets' route, which looks for a file first.
+    get "/projects/#{@project.id}/external/top.css"
+    assert_response :success
+    assert_equal "text/css", response.media_type
+
+    # Any path may precede `external/`, as for an asset.
+    get "/projects/#{@project.id}/some/page/external/dots/main.js"
+    assert_response :success
+
+    get project_file_project_path(@project, path: "dots/board.jc")
+    assert_equal "text/plain", response.media_type
+
+    get project_file_project_path(@project, path: "dots/missing.js")
+    assert_response :not_found
+  end
+
+  test "files are in the project's JSON and saved through files_attributes" do
+    patch project_url(@project), as: :json, params: { schema_version: ProjectDoc::SCHEMA_VERSION, project: {
+      exercises_attributes: [ { kind: "interactive", ref: "dots", source: '<slate xml:id="c" surface="canvas"/>',
+                                attrs: { platform: "javascript", source: "dots/main.js" } } ],
+      files_attributes: [ { ref: "file_abc", path: "dots/main.js", source: "draw();" } ]
+    } }
+    assert_response :success
+
+    json = response.parsed_body
+    file = json["files"].find { |f| f["path"] == "dots/main.js" }
+    assert_equal "draw();", file["source"]
+    assert file["text"]
+    assert_equal project_file_project_path(@project, path: "dots/main.js"), file["url"]
+    assert_equal "interactive", json["exercises"].find { |e| e["ref"] == "dots" }["kind"]
+
+    patch project_url(@project), as: :json, params: { schema_version: ProjectDoc::SCHEMA_VERSION, project: {
+      files_attributes: [ { id: file["id"], path: "dots/draw.js" } ]
+    } }
+    assert_equal "dots/draw.js", @project.files.find(file["id"]).path
+  end
 
   test "content_file redirects to the asset's current file URL when signed in as the owner" do
     asset = contents(:image_one)
@@ -1165,7 +1229,64 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
       post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
     end
     assert_response :success
-    assert_equal "<html><body>stub</body></html>", response.body
+    assert_no_match(/<base\b/, response.body)
+    assert_equal "<html><body>stub</body></html>", response.body.sub(PREVIEW_GUARD_TAG, "")
+  end
+
+  # The built page renders on this origin, in the editor's preview frame, so nothing an
+  # author wrote may get to run script in it -- and a `javascript:` address is a script
+  # (MathJax's \href makes a formula that runs one when clicked). The guard that stops
+  # it has to be the first script the page runs: it works by being there before the
+  # page configures MathJax. See ProjectsController#guard_preview_page.
+  test "preview puts the guard first in the built page's head, ahead of its own scripts" do
+    built = '<!DOCTYPE html><html lang="en-US"><head xmlns:og="http://ogp.me/ns#"><title>T</title>' \
+            '<script type="module">startMathJax({});</script></head><body><p>Hello</p></body></html>'
+    stub_preview_server(body: built) do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+
+    assert_response :success
+    guard = response.body[PREVIEW_GUARD_TAG]
+    assert guard, "the built page has no guard"
+    assert_equal '<!DOCTYPE html><html lang="en-US"><head xmlns:og="http://ogp.me/ns#">',
+                 response.body[0, response.body.index(guard)]
+    assert_equal built, response.body.sub(guard, "")
+
+    # A file of its own, run as the parser reaches it: a module or a deferred script
+    # would run after the page had set MathJax up.
+    assert_match %r{\A<script src="/assets/preview_guard-[^"]+\.js"}, guard
+    assert_no_match(/defer|async|type=/, guard)
+  end
+
+  test "preview guards a page with no head, without pushing a doctype out of first place" do
+    stub_preview_server(body: "<!DOCTYPE html><p>Hello</p>") do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+    assert_match(/\A<!DOCTYPE html><script [^>]*data-ptx-preview-guard/, response.body)
+
+    stub_preview_server(body: "<p>Hello</p>") do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+    assert_match(/\A<script [^>]*data-ptx-preview-guard/, response.body)
+  end
+
+  # The anonymous editor posts to the same action, and its page is on this origin too.
+  test "tryit's preview is guarded as a project's is" do
+    sign_out @user
+    stub_preview_server(body: "<html><head></head><body>stub</body></html>") do
+      post tryit_preview_url, params: { source: "<section/>", title: "Test" }
+    end
+
+    assert_response :success
+    assert_match PREVIEW_GUARD_TAG, response.body
+  end
+
+  test "preview leaves an empty answer from the build server empty" do
+    stub_preview_server(body: "") do
+      post preview_project_url(@project), params: { source: "<section/>", title: "Test" }
+    end
+
+    assert_equal "", response.body
   end
 
   # "icon" is an ordinary ref now: nothing stands in for a project that has no such asset.
@@ -1360,6 +1481,100 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal bytes, asset.file.download
 
     assert_equal edit_project_path(project), response.parsed_body["project_url"]
+  end
+
+  test "create_from_import takes a file asset's description and a drawn picture's source" do
+    bytes = file_fixture("test_image.png").binread
+
+    post create_from_import_projects_url,
+      params: {
+        project: {
+          title: "Imported Pictures",
+          document_type: "article",
+          divisions_attributes: [
+            { ref: "document", source_format: "pretext", is_root: true, division_type: "article",
+              source: '<plus:image ref="axes"/><plus:image ref="plot"/>' }
+          ],
+          assets_attributes: [
+            { ref: "axes", kind: "authored", title: "axes", source_format: "tikz",
+              source: "\\begin{tikzpicture}\n  \\draw (0,0) -- (1,0);\n\\end{tikzpicture}",
+              short_description: "Two axes." },
+            { ref: "plot", kind: "file", title: "plot.png", short_description: "A rising curve.",
+              source: "<description><p>The curve rises.</p></description>",
+              file: { filename: "plot.png", content_type: "image/png", data: Base64.strict_encode64(bytes) } }
+          ]
+        }
+      },
+      as: :json
+
+    assert_response :created
+    project = Project.find_by!(title: "Imported Pictures", user: @user)
+
+    drawn = project.assets.find_by!(ref: "axes")
+    assert drawn.generated_asset?
+    assert_equal "tikz", drawn.source_format
+    assert_equal "\\begin{tikzpicture}\n  \\draw (0,0) -- (1,0);\n\\end{tikzpicture}", drawn.source
+    assert_equal "Two axes.", drawn.short_description
+    assert_not drawn.file_attached?
+
+    file = project.assets.find_by!(ref: "plot")
+    assert file.file_asset?
+    assert file.file_attached?
+    assert_equal "A rising curve.", file.short_description
+    assert_equal "<description><p>The curve rises.</p></description>", file.source
+    assert_equal 0, response.parsed_body["skipped_assets"]
+  end
+
+  test "create_from_import leaves out the assets past the account's limit and says so" do
+    bytes = Base64.strict_encode64(file_fixture("test_image.png").binread)
+    @user.update!(admin: false)
+    room = 2
+    filler = @user.projects.create!(title: "Filler")
+    (@user.asset_quota - @user.assets.count - room).times do |i|
+      filler.assets.create!(kind: "authored_asset", ref: "filler-#{i}", title: "filler", source: "<p/>")
+    end
+    assert_equal room, @user.remaining_asset_quota
+
+    # Four assets for two places: the wizard's count of the room was stale.
+    assert_difference -> { @user.assets.count }, room do
+      post create_from_import_projects_url,
+        params: {
+          project: {
+            title: "Crowded",
+            document_type: "article",
+            divisions_attributes: [
+              { ref: "document", source_format: "pretext", is_root: true, division_type: "article",
+                source: '<plus:image ref="drawn"/><plus:image ref="a"/><plus:image ref="b"/><plus:image ref="c"/>' }
+            ],
+            assets_attributes: [
+              { ref: "drawn", kind: "authored", title: "drawn", source_format: "tikz", source: "\\draw (0,0);" },
+              *%w[ a b c ].map do |ref|
+                { ref: ref, kind: "file", title: "#{ref}.png",
+                  file: { filename: "#{ref}.png", content_type: "image/png", data: bytes } }
+              end
+            ]
+          }
+        },
+        as: :json
+    end
+
+    assert_response :created
+    project = Project.find_by!(title: "Crowded", user: @user)
+    # From the front: the drawn picture exists nowhere but its asset.
+    assert_equal %w[ a drawn ], project.assets.pluck(:ref).sort
+    assert_includes project.root_division.source, '<plus:image ref="c"/>'
+    assert_equal 2, response.parsed_body["skipped_assets"]
+  end
+
+  test "the import wizard is told how many assets the account has room for" do
+    @user.update!(admin: false)
+    get new_project_url
+    assert_select "[data-controller=import][data-import-asset-limit-value=?]", @user.remaining_asset_quota.to_s
+
+    @user.update!(admin: true)
+    get new_project_url
+    assert_select "[data-controller=import]"
+    assert_select "[data-import-asset-limit-value]", count: 0
   end
 
   test "create_from_import handles a multi-division book payload" do

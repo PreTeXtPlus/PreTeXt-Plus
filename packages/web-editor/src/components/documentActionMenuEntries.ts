@@ -41,6 +41,7 @@ export interface DocumentActionEntriesArgs {
   onOpenSnippets?: () => void;
   hideSnippets?: boolean;
   onOpenExercises?: () => void;
+  onOpenInteractives?: () => void;
   hideExercises?: boolean;
   onShowFullSource: () => void;
 }
@@ -67,6 +68,7 @@ export function buildDocumentActionEntries({
   onOpenSnippets,
   hideSnippets,
   onOpenExercises,
+  onOpenInteractives,
   hideExercises,
   onShowFullSource,
 }: DocumentActionEntriesArgs): MenuEntry[] {
@@ -140,6 +142,15 @@ export function buildDocumentActionEntries({
         label: "New Exercise…",
         title: "Add an interactive exercise to the project",
         onSelect: onOpenExercises,
+      });
+    }
+    if (onOpenInteractives && !hideExercises) {
+      entries.push({
+        kind: "item",
+        key: "interactives",
+        label: "New Interactive…",
+        title: "Add an interactive to the project: a script of yours, or a Doenet activity",
+        onSelect: onOpenInteractives,
       });
     }
   }

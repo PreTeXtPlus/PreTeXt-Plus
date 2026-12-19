@@ -40,6 +40,14 @@ module Publication
       end.compact
     end
 
+    # The project this level belongs to -- itself, or a target's -- or nil for an account.
+    def project
+      case owner
+      when Target then owner.project
+      when Project then owner
+      end
+    end
+
     # A subscriber-only option is dropped here, not refused on save, so that a lapsed
     # subscription stops reaching the build without discarding what the author chose --
     # subscribing again brings it back.
@@ -314,7 +322,7 @@ module Publication
     # The file a build at this level is handed -- for the XML view's preview, which is
     # where an author checks what their output will get.
     def file_preview
-      PublicationFileBuilder.new(documents).to_xml
+      PublicationFileBuilder.new(documents, visibility: project&.visibility).to_xml
     end
 
     # This level's own XML, parsed, for the XML view to report on.
@@ -351,13 +359,6 @@ module Publication
       # entitled to.
       def permitted(level)
         level.publication_settings.reject { |key, _| !subscriber? && Catalog.find(key)&.subscriber_only? }
-      end
-
-      def project
-        case owner
-        when Target then owner.project
-        when Project then owner
-        end
       end
 
 

@@ -81,6 +81,20 @@ class User < ApplicationRecord
 
   scope :with_student_benefits, -> { where(student_benefits_until: Time.current..) }
 
+  # Distinct .edu email domains among confirmed accounts. Shown live on the
+  # admin dashboard; the public home page uses the cached variant.
+  def self.confirmed_edu_domain_count
+    where.not(confirmed_at: nil)
+      .where("email ILIKE ?", "%.edu")
+      .count("DISTINCT split_part(email, '@', 2)")
+  end
+
+  def self.cached_confirmed_edu_domain_count
+    Rails.cache.fetch("stats/confirmed_edu_domain_count", expires_in: 1.day) do
+      confirmed_edu_domain_count
+    end
+  end
+
   # Case-insensitive counterpart to find_by(username:) -- a profile URL should
   # resolve regardless of how the visitor cased it, matching the uniqueness rule
   # above and the lower(username) index it relies on.
@@ -137,6 +151,14 @@ class User < ApplicationRecord
   def asset_quota
     return Float::INFINITY if paid_subscriber? || admin
     student_benefits? ? STUDENT_ASSET_QUOTA : FREE_ASSET_QUOTA
+  end
+
+  # How many more assets this account has room for: what an import may create
+  # before it has to start leaving pictures out. Never negative -- an account
+  # over its limit (a lapsed subscription) simply has no room.
+  def remaining_asset_quota
+    return Float::INFINITY if asset_quota.infinite?
+    [ asset_quota - assets.count, 0 ].max
   end
 
   # How many builds this user may have actually running at once, across every project

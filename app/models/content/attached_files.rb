@@ -18,7 +18,7 @@ module Content::AttachedFiles
   # applied to build output.
   INLINE_OVERRIDE_CONTENT_TYPES = %w[ image/svg+xml ].freeze
 
-  # Recognized image content types and the extension each maps to. Matches
+  # Recognized content types and the extension each maps to. The images match
   # ActiveStorage.variable_content_types (what #thumbnailable? treats as
   # rasterable) plus svg+xml (INLINE_OVERRIDE_CONTENT_TYPES) -- anything this
   # app will ever thumbnail or inline-serve has a known extension here too.
@@ -34,7 +34,14 @@ module Content::AttachedFiles
     "image/avif" => "avif",
     "image/heic" => "heic",
     "image/heif" => "heif",
-    "image/svg+xml" => "svg"
+    "image/svg+xml" => "svg",
+    # The files a JavaScript interactive loads beside its own script: a library
+    # and its stylesheet, uploaded like an image and named in the interactive's
+    # `@source` / `@css`, so they need their extension in the external directory.
+    "text/javascript" => "js",
+    "application/javascript" => "js",
+    "application/x-javascript" => "js",
+    "text/css" => "css"
   }.freeze
 
   THUMBNAIL_SIZE = [ 200, 200 ].freeze
@@ -87,6 +94,8 @@ module Content::AttachedFiles
   # multiple Content rows with different refs (see Project#full_dup).
   def external_filename
     return nil unless file_attached?
+    # A file is named by its path, which carries its own extension.
+    return File.basename(path) if project_file?
 
     file_extension ? "#{ref}.#{file_extension}" : ref
   end

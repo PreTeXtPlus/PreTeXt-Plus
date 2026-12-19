@@ -35,6 +35,15 @@ Rails.application.routes.draw do
       # share_project_* helpers from the resources block below, with an explicit host.
       get "projects/:id/share" => "projects#share"
 
+      # An author's private preview of a build. Build output is user HTML and JavaScript
+      # like everything else here, so the app origin never renders it either:
+      # BuildFilesController checks the session there, then redirects here with a
+      # short-lived signed token, which stands in for a session on an origin that has
+      # none (see BuildPreviewsController). The token is in the path rather than the
+      # query so the built page's relative links carry it along.
+      get "p/:build_id/:token(/*relative_path)" => "build_previews#show",
+          as: :build_preview, format: false
+
       # Nothing else answers on the published origin -- the login form above all, since
       # a page that can set or send a session cookie must never render on the origin
       # user scripts run on. Everything else bounces to the app origin (the mailer
@@ -170,6 +179,7 @@ Rails.application.routes.draw do
       member do
         patch "publish" => "targets#publish", as: "publish"
         patch "revert" => "targets#revert", as: "revert"
+        patch "make_permanent" => "targets#make_permanent", as: "make_permanent"
       end
       resource :publication_settings, only: [ :edit, :update ] do
         # Validates hand-written XML and previews the file it would make, without saving.
@@ -239,6 +249,8 @@ Rails.application.routes.draw do
       post "backups/:backup_id/restore" => "projects#restore_backup", as: "restore_backup"
       get "(*_)/external/:ref" => "projects#content_file", as: "content_file"
       get "(*_)/external/:ref/thumbnail" => "projects#content_thumbnail", as: "content_thumbnail"
+      # A file in a folder (`external/dots/main.js`); one segment is the route above.
+      get "(*_)/external/*path" => "projects#project_file", as: "project_file", format: false
       get "(*_)/generated/:element/:ref" => "projects#generated_file", as: "generated_file",
         constraints: { format: "svg" }
       post "preview" => "projects#preview", as: "preview"
@@ -265,4 +277,7 @@ Rails.application.routes.draw do
   get "up/cable" => "cable_health#show", as: :cable_health_check
 
   root "pages#home"
+
+  # Web app manifest: supplies the icon for installed apps and desktop shortcuts
+  get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
 end

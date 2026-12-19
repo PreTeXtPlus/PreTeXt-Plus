@@ -1,0 +1,33 @@
+<% if institutions.any? %>
+<section id="institutions" class="bg-white dark:bg-gray-900">
+    <div class="max-w-screen-xl px-4 pt-4 pb-6 mx-auto lg:pt-8 lg:pb-10 lg:px-6 text-center">
+            <p id="edu-domain-callout" class="mb-8 text-xl font-thin tracking-tight text-gray-900 md:text-2xl dark:text-white">
+                Serving faculty from
+                <% if edu_domain_count.to_i.positive? %>
+                    over <span class="text-purple-700 dark:text-purple-400"><%= number_with_delimiter(edu_domain_count) %></span>
+                <% end %>
+                colleges and universities, including institutional and sustaining subscribers from these institutions:
+            </p>
+            <div class="marquee overflow-hidden">
+                <div class="marquee-track flex w-max items-center">
+                    <% 2.times do |copy| %>
+                        <ul class="marquee-group flex shrink-0 items-center gap-12 pr-12" <%= 'aria-hidden="true"'.html_safe if copy == 1 %>>
+                            <% institutions.each do |institution| %>
+                                <li class="shrink-0">
+                                    <%= link_to institution.url, class: "flex items-center h-12 md:h-14", title: institution.name, tabindex: (copy == 1 ? -1 : nil), rel: "noopener" do %>
+                                        <% if institution.logo_dark %>
+                                            <%= image_tag institution.logo_path, alt: "#{institution.name} logo", loading: "lazy", class: "h-full w-auto max-w-48 object-contain dark:hidden" %>
+                                            <%= image_tag institution.logo_dark_path, alt: "#{institution.name} logo", loading: "lazy", class: "hidden h-full w-auto max-w-48 object-contain dark:inline-block" %>
+                                        <% else %>
+                                            <%= image_tag institution.logo_path, alt: "#{institution.name} logo", loading: "lazy", class: "h-full w-auto max-w-48 object-contain dark:brightness-0 dark:invert" %>
+                                        <% end %>
+                                    <% end %>
+                                </li>
+                            <% end %>
+                        </ul>
+                    <% end %>
+                </div>
+            </div>
+    </div>
+</section>
+<% end %>

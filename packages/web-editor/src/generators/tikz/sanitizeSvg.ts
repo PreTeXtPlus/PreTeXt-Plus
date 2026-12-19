@@ -37,7 +37,7 @@ export function sanitizeSvg(svg: string): string {
     FORBID_TAGS: ["style"],
     RETURN_DOM_FRAGMENT: true,
   });
-  const root = fragment.querySelector("svg");
+  const root = fragment?.querySelector("svg");
   if (!root) throw new Error("The engine produced no picture");
   for (const element of Array.from(root.querySelectorAll("*"))) {
     for (const name of ["href", "xlink:href"]) {

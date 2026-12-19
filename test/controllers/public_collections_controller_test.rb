@@ -22,6 +22,13 @@ class PublicCollectionsControllerTest < ActionDispatch::IntegrationTest
     @collection.update!(visibility: :unlisted)
     get public_collection_path(@owner.username, @collection.slug)
     assert_response :success
+    assert_equal "noindex", response.headers["X-Robots-Tag"]
+  end
+
+  test "a public collection may be indexed" do
+    get public_collection_path(@owner.username, @collection.slug)
+    assert_response :success
+    assert_nil response.headers["X-Robots-Tag"]
   end
 
   test "username and slug match regardless of case" do

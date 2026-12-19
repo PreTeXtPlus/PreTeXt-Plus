@@ -6,7 +6,7 @@ import {
   serializeProjectToPlusPayload,
 } from "@pretextbook/import";
 import { buildImportEngines } from "./importEngines";
-import { splitImportedDivisions } from "./railsProjectMapping";
+import { placeImportedImages, splitImportedDivisions } from "./railsProjectMapping";
 import { buildImportShare } from "./importShare";
 import "@pretextbook/import/react.css";
 
@@ -18,14 +18,30 @@ import "@pretextbook/import/react.css";
  * @property {string} createUrl - POST target that creates the project (projects#create_from_import).
  * @property {string} pandocUrl - POST target that proxies pandoc conversions (projects#pandoc).
  * @property {string} [csrfToken]
+ * @property {number} [assetLimit] - How many assets the account has room for; absent when unlimited.
  */
+
+/**
+ * What an author is told when an import had more pictures than the account has
+ * room for assets.
+ * @param {number} count
+ * @returns {string}
+ */
+function skippedAssetsMessage(count) {
+  const why = "because this account has reached its limit on assets.";
+  return count === 1
+    ? `1 image was not imported, ${why} It is still placed in the source: ` +
+        "upload it as an asset once there is room, and it will appear where it belongs."
+    : `${count} images were not imported, ${why} They are still placed in the source: ` +
+        "upload them as assets once there is room, and they will appear where they belong.";
+}
 
 /**
  * @param {{ config: ImportConfig }} props
  * @returns {JSX.Element}
  */
 function ImportApp({ config }) {
-  const { createUrl, csrfToken } = config;
+  const { createUrl, csrfToken, assetLimit } = config;
 
   // Shared with the editor's Tools → Import…, so both read the same formats —
   // see `importEngines.js`.
@@ -77,6 +93,10 @@ function ImportApp({ config }) {
   // `assets_attributes`, with asset bytes base64-encoded -- except that it
   // writes each division's element into its source, which Rails keeps in
   // columns instead; splitImportedDivisions takes them apart.
+  //
+  // placeImportedImages then turns the pictures the source still names by file
+  // (or draws inline) into placed assets, leaving out the files the account has
+  // no room for.
   const onConfirm = useCallback(
     /**
      * @param {ImportedProjectSuccess} result
@@ -84,8 +104,11 @@ function ImportApp({ config }) {
      */
     async (result, mode) => {
       try {
-        const payload = splitImportedDivisions(
-          serializeProjectToPlusPayload(projectForImportMode(result, mode)),
+        const { payload, skippedAssets } = placeImportedImages(
+          splitImportedDivisions(
+            serializeProjectToPlusPayload(projectForImportMode(result, mode)),
+          ),
+          { assetLimit },
         );
         const res = await fetch(createUrl, {
           method: "POST",
@@ -106,7 +129,11 @@ function ImportApp({ config }) {
           }
           throw new Error(message);
         }
-        const { project_url } = await res.json();
+        const { project_url, skipped_assets } = await res.json();
+        // Said here rather than left for the editor to discover: the project
+        // opens with these pictures placed but missing.
+        const skipped = skippedAssets + (skipped_assets ?? 0);
+        if (skipped > 0) alert(skippedAssetsMessage(skipped));
         window.location.href = project_url;
       } catch (error) {
         console.error("Error importing project:", error);
@@ -116,7 +143,7 @@ function ImportApp({ config }) {
         );
       }
     },
-    [createUrl, csrfToken],
+    [createUrl, csrfToken, assetLimit],
   );
 
   return (

@@ -27,7 +27,7 @@ class Project < ApplicationRecord
   # an opaque key and the server -- not this record -- is what integrates its
   # updates. See ProjectDoc, #collaborative? and #reset_collaborative_doc!.
 
-  # Everything the document is made of: its divisions, snippets, exercises and assets
+  # Everything the document is made of: its divisions, snippets, exercises, interactives and assets
   # (see Content). dependent: :destroy so deleting a project drops all of it,
   # attached files included -- none of it has a life outside its project. Only
   # this association cascades; the per-kind ones below are views of it.
@@ -39,10 +39,17 @@ class Project < ApplicationRecord
   # asset says which kind of asset it is itself.
   has_many :divisions, -> { divisions }, class_name: "Content", inverse_of: :project
   has_many :snippets, -> { snippets }, class_name: "Content", inverse_of: :project
-  has_many :exercises, -> { exercises }, class_name: "Content", inverse_of: :project
+  # Exercises and interactives together (Content::EXERCISE_POOL_KINDS), as
+  # `assets` is both kinds of asset: the editor keeps them in one pool, because
+  # the same placeholders resolve against both. A record built here starts as
+  # an exercise unless it says it is an interactive (see #exercises_attributes=).
+  has_many :exercises, -> { exercise_pool.create_with(kind: :exercise) }, class_name: "Content", inverse_of: :project
+  has_many :interactives, -> { interactives }, class_name: "Content", inverse_of: :project
+  # What interactives load from the external directory (Content::FileBehavior).
+  has_many :files, -> { project_files }, class_name: "Content", inverse_of: :project
   has_many :assets, -> { assets }, class_name: "Content", inverse_of: :project
   # allow_destroy lets the editor remove a record by sending `_destroy: true`.
-  accepts_nested_attributes_for :divisions, :snippets, :exercises, :assets, allow_destroy: true
+  accepts_nested_attributes_for :divisions, :snippets, :exercises, :assets, :files, allow_destroy: true
 
   has_many :targets, dependent: :destroy
   has_many :builds, dependent: :destroy
@@ -68,8 +75,21 @@ class Project < ApplicationRecord
     super(tolerate_client_minted_ids(snippets, attributes))
   end
 
+  # An entry may say which kind of the pool it is; any other `kind` is not this
+  # collection's to set, and is dropped.
   def exercises_attributes=(attributes)
-    super(tolerate_client_minted_ids(exercises, attributes))
+    entries = tolerate_client_minted_ids(exercises, attributes)
+    if entries.is_a?(Array)
+      entries = entries.map do |entry|
+        kind = entry[:kind] || entry["kind"]
+        Content::EXERCISE_POOL_KINDS.include?(kind.to_s) ? entry : entry.except(:kind, "kind")
+      end
+    end
+    super(entries)
+  end
+
+  def files_attributes=(attributes)
+    super(tolerate_client_minted_ids(files, attributes))
   end
 
   enum :document_type, { article: 0, book: 1, slideshow: 2 }, default: :article, suffix: true, validate: true
@@ -160,6 +180,9 @@ class Project < ApplicationRecord
   # because these are denormalized flags, not a change worth a callback chain per row
   # (mirrors Target#sync_from_builds! using update_columns for the same reason).
   after_update :unpublish_targets_if_private, if: :saved_change_to_visibility?
+  # ...which a permanent output promised never to be. Refused rather than escalated: the
+  # author removes those outputs on purpose, or the project stays reachable.
+  validate :permanent_targets_block_private, if: :will_save_change_to_visibility?
   # Collections belong to the previous owner, who no longer owns this project.
   after_update :leave_collections, if: :saved_change_to_user_id?
 
@@ -381,7 +404,7 @@ class Project < ApplicationRecord
     # ProjectBackup sets these again on the copies it means to keep as backups.
     duplicate.backup_of_id = duplicate.backup_tier = duplicate.backed_up_at = nil
     # Carry the target *configuration* but none of its build history, and never the
-    # published flag -- a copy is not entitled to the original's public URLs. All three
+    # published flag or permanence -- a copy is not entitled to the original's public URLs. All three
     # denormalized build pointers have to go: leaving latest_build_id behind (as this
     # once did) points a fresh, build-less target at the *original* project's build --
     # cancel, the log page, and every other build-scoped route then 404 for it, because
@@ -389,8 +412,8 @@ class Project < ApplicationRecord
     # off too: it follows the owner's plan, and whoever owns the copy opts in themselves.
     targets.each do |target|
       duplicate.targets.build(
-        target.dup.attributes.except("current_build_id", "latest_build_id", "last_built_at", "published",
-                                     "auto_build")
+        target.dup.attributes.except("current_build_id", "latest_build_id", "last_built_at",
+                                     "published", "permanent_at", "auto_build")
       )
     end
     # Each record is owned directly by its project, so a duplicate needs a
@@ -400,7 +423,7 @@ class Project < ApplicationRecord
     # `duplicate` saves. Built through the per-kind collections, which are what
     # the root-division checks below read.
     [ [ divisions, duplicate.divisions ], [ snippets, duplicate.snippets ], [ exercises, duplicate.exercises ],
-      [ assets, duplicate.assets ] ].each do |originals, copies|
+      [ assets, duplicate.assets ], [ files, duplicate.files ] ].each do |originals, copies|
       originals.each do |content|
         copy = copies.build(content.dup.attributes)
         copy.files = content.files.blobs if content.files.attached?
@@ -547,6 +570,13 @@ class Project < ApplicationRecord
 
     def leave_collections
       collection_memberships.destroy_all
+    end
+
+    def permanent_targets_block_private
+      return unless private_visibility?
+      return unless targets.any?(&:permanent?)
+
+      errors.add(:visibility, "can't be Private while this project has permanent outputs. Remove them first")
     end
 
     def unpublish_targets_if_private

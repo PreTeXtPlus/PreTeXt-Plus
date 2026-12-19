@@ -1,15 +1,24 @@
 class TermsController < ApplicationController
   allow_unauthenticated_access
+
   def tos
-    @term = Term.current(:tos)
-    @term_title = "Terms of Service"
-    redirect_to :root if @term.blank?
-    render "show"
+    show_term(:tos, "Terms of Service")
   end
+
   def privacy
-    @term = Term.current(:privacy)
-    @term_title = "Privacy Policy"
-    redirect_to :root if @term.blank?
-    render "show"
+    show_term(:privacy, "Privacy Policy")
+  end
+
+  private
+
+  # The policies only exist as HTML, so they're rendered as HTML whatever format
+  # was asked for (e.g. /tos.txt, or a crawler sending "Accept: text/plain"),
+  # rather than raising ActionView::MissingTemplate.
+  def show_term(policy_type, title)
+    @term = Term.current(policy_type)
+    return redirect_to(:root) if @term.blank?
+
+    @term_title = title
+    render "show", formats: :html
   end
 end
