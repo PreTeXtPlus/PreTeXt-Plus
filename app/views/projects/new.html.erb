@@ -46,7 +46,7 @@
             data-action="new-project#open" data-new-project-dialog-param="import">
       <div class="text-3xl mb-3" aria-hidden="true">📥</div>
       <h2 class="font-semibold text-lg mb-1">Import existing documents</h2>
-      <p class="text-sm text-gray-600">Upload a Word, LaTeX, Markdown or PreTeXt file, or a .zip of them.</p>
+      <p class="text-sm text-gray-600">Upload a Word, LaTeX, Markdown or PreTeXt file, or a .zip archive. You can also link a public GitHub repository.</p>
     </button>
   </div>
 
@@ -215,6 +215,7 @@
          data-controller="import"
          data-import-create-url-value="<%= create_from_import_projects_path %>"
          data-import-pandoc-url-value="<%= pandoc_projects_path %>"
+         data-import-github-archive-url-value="<%= github_archive_projects_path %>"
          <%= tag.attributes(data: { import_asset_limit_value: asset_room }) %>>
       <div class="flex items-start justify-between mb-4">
         <h2 class="font-bold text-2xl">Import existing documents</h2>

@@ -1776,6 +1776,55 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_user_session_path
   end
 
+  # ── #github_archive: proxy for the import wizard's "From GitHub" tab ───────
+  #
+  # The fetcher has its own tests; these are about the wire format the wizard
+  # (@pretextbook/import's `fetchGithubArchive`) reads: a JSON `{ url }` in,
+  # the ZIP or a JSON `{ error }` out.
+
+  GITHUB_ARCHIVE_URL = "https://codeload.github.com/PreTeXtBook/pretext/zip/HEAD".freeze
+
+  test "github_archive answers with the downloaded zip" do
+    fetched = nil
+    fetcher = ->(url) { fetched = url; "PK\x03\x04zip bytes" }
+    GithubArchiveFetcher.stub(:call, fetcher) do
+      post github_archive_projects_url, params: { url: GITHUB_ARCHIVE_URL }, as: :json
+    end
+
+    assert_response :success
+    assert_equal GITHUB_ARCHIVE_URL, fetched
+    assert_equal "application/zip", response.media_type
+    assert_equal "PK\x03\x04zip bytes", response.body
+  end
+
+  test "github_archive answers a refused download with an error the wizard shows" do
+    post github_archive_projects_url, params: { url: "https://example.com/repo.zip" }, as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal "That isn't a GitHub repository download.", response.parsed_body["error"]
+  end
+
+  # An `error` here would replace the wizard's own 404 message, which explains
+  # how to import a branch whose name contains "/".
+  test "github_archive passes on a missing repository as a bare 404" do
+    fetcher = ->(*) { raise GithubArchiveFetcher::NotFoundError, GithubArchiveFetcher::NOT_FOUND }
+    GithubArchiveFetcher.stub(:call, fetcher) do
+      post github_archive_projects_url, params: { url: GITHUB_ARCHIVE_URL }, as: :json
+    end
+
+    assert_response :not_found
+    assert_empty response.body
+  end
+
+  test "github_archive requires authentication" do
+    sign_out :user
+    GithubArchiveFetcher.stub(:call, ->(*) { flunk "should not download" }) do
+      post github_archive_projects_url, params: { url: GITHUB_ARCHIVE_URL }, as: :json
+    end
+
+    assert_response :unauthorized
+  end
+
   # ── #import_share: a pandoc conversion the author shared from the editor ───
 
   test "import_share mails the file and what it converted to" do
