@@ -15,36 +15,56 @@
 #   rustup target add wasm32-unknown-unknown
 #   cargo install wasm-pack
 #
-# Usage: script/build-prefig-wasm.sh [commit]
-#   The commit defaults to PREFIGURE_COMMIT below; bump it (and
-#   PREFIG_WASM_VERSION in packages/web-editor/src/generators/prefigure/worker/protocol.ts
-#   when the crate version changes) to take a newer PreFigure.
+# Usage: script/build-prefig-wasm.sh [latest | <commit>]
+#   latest    the tip of PreFigure's main branch (`npm run update:prefigure`)
+#   <commit>  that commit, as a full hash
+#   (none)    rebuild the commit already vendored, which vendor/prefigure/BUILD records
+# Also sets PREFIG_WASM_VERSION in
+# packages/web-editor/src/generators/prefigure/worker/protocol.ts to match.
 set -euo pipefail
 
 PREFIGURE_REPO="https://github.com/davidaustinm/prefigure"
-PREFIGURE_COMMIT="${1:-8419e1a761cad804cd271a9a3e371ba3a5757b2d}"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/vendor/prefigure"
+protocol="$root/packages/web-editor/src/generators/prefigure/worker/protocol.ts"
+pinned="$(sed -n 's/^commit=//p' "$out/BUILD")"
+
+commit="${1:-$pinned}"
+if [ "$commit" = latest ]; then
+  commit="$(git ls-remote "$PREFIGURE_REPO" refs/heads/main | cut -f1)"
+  [ -n "$commit" ] || { echo "Could not find PreFigure's main branch" >&2; exit 1; }
+  if [ "$commit" = "$pinned" ]; then
+    echo "PreFigure's engine is already the latest ($commit)."
+    exit 0
+  fi
+fi
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-echo "Cloning prefigure at $PREFIGURE_COMMIT"
-git clone --quiet --filter=blob:none "$PREFIGURE_REPO" "$work/prefigure"
-git -C "$work/prefigure" checkout --quiet "$PREFIGURE_COMMIT"
+echo "Cloning prefigure at $commit"
+git clone --quiet --filter=blob:none --no-checkout "$PREFIGURE_REPO" "$work/prefigure"
+git -C "$work/prefigure" checkout --quiet "$commit"
+version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$work/prefigure/packages/prefig-wasm/Cargo.toml" | head -n 1)"
+[ -n "$version" ] || { echo "Could not read the engine's version" >&2; exit 1; }
 
-echo "Building packages/prefig-wasm (MathJax variant) for the web"
+echo "Building packages/prefig-wasm $version (MathJax variant) for the web"
+# Compiled dependencies are kept in tmp/ (gitignored), so the next update is quicker.
+export CARGO_TARGET_DIR="$root/tmp/prefig-wasm-target"
 (cd "$work/prefigure/packages/prefig-wasm" && wasm-pack build --target web --out-dir "$work/pkg" --out-name prefig_wasm)
 
-for name in prefig_wasm.js prefig_wasm_bg.wasm prefig_wasm.d.ts; do
+for name in prefig_wasm.js prefig_wasm_bg.wasm; do
   cp "$work/pkg/$name" "$out/$name"
 done
 {
   echo "# Written by script/build-prefig-wasm.sh; do not edit."
-  echo "commit=$PREFIGURE_COMMIT"
-  echo "version=$(grep -m1 '^version' "$work/prefigure/packages/prefig-wasm/Cargo.toml" | sed 's/.*"\(.*\)"/\1/')"
+  echo "commit=$commit"
+  echo "version=$version"
   echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$out/BUILD"
+sed -i.bak "s/^export const PREFIG_WASM_VERSION = .*/export const PREFIG_WASM_VERSION = \"$version\";/" "$protocol"
+rm -f "$protocol.bak"
 
 echo "Wrote $out:"
 ls -la "$out"

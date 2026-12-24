@@ -58,7 +58,7 @@ source and keeps it in the project's cache (below).
 - **Repo:** <https://github.com/davidaustinm/prefigure>, a monorepo. `packages/prefig-wasm`
   compiles the Rust port (`packages/prefig-rust`) to WebAssembly; the playground offers
   it beside Pyodide. The maintainer's advice is to use it; it tracks the Python package
-  (0.7.9), with every handler ported except `<circuit>` (`prefig-rust/PORTING.md`).
+  (0.8.1), with every handler ported except `<circuit>` (`prefig-rust/PORTING.md`).
 - **API** (`prefig-wasm/src/lib.rs`): `default(init)`, `set_host_api(api)`, `version()`,
   `build_from_string("svg" | "tactile", source) → { svg, annotations | null }`. The
   `environment` is fixed to `"pyodide"` (random id prefix, annotations invented when the
@@ -72,6 +72,7 @@ source and keeps it in the project's cache (below).
   with `wasm-pack` and bundles it. `script/build-prefig-wasm.sh` clones the repo at a
   pinned commit and writes `vendor/prefigure/` (needs `cargo` with the
   `wasm32-unknown-unknown` target and `wasm-pack`; the devcontainer provides both).
+  `npm run update:prefigure` moves to the tip of PreFigure's `main`.
 - **Macros.** The wasm host path ignores `add_macros`, so the worker puts the docinfo
   `<macros>` in scope itself by prepending them to every expression MathJax typesets
   (`compat-api.ts`). That is why `render_input` includes the macros: they are an input.
@@ -699,7 +700,7 @@ the sageplot copied from the cache rather than generated.
 
 | Question | Blocks | Suggested answer |
 | --- | --- | --- |
-| Build `vendor/prefigure` from source or take the playground's deploy? | — | From source via `script/build-prefig-wasm.sh` (the devcontainer now has the toolchain); the current files are a stopgap from the deploy, noted in `vendor/prefigure/BUILD`. |
+| Build `vendor/prefigure` from source or take the playground's deploy? | — | From source via `script/build-prefig-wasm.sh` (the devcontainer now has the toolchain); `vendor/prefigure/BUILD` records the commit. |
 | MathJax or RaTeX variant? | — | MathJax: labels look like a build's and MathJax is already in the worker. RaTeX drops MathJax (smaller worker bundle, bigger wasm) at the cost of KaTeX-styled labels. |
 | Should a docinfo macros edit re-render every PreFigure asset? | — | Only the open one renders; the rest show "source changed" until opened. Fine. |
 | Is `diagcess` redistribution acceptable for an annotated preview? | 4 | Load PreTeXt's shipped copy; ask Volker Sorge before vendoring. |

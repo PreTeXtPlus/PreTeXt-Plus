@@ -87,6 +87,17 @@ describe.skipIf(!existsSync(binary))("the vendored PreFigure engine", () => {
     expect(stubHost.math).toContain("(1, f(1))");
   });
 
+  it("applies a color palette named on the diagram", async () => {
+    const source = `<diagram dimensions="(300,300)" palette="okabe-ito">
+  <coordinates bbox="(-4,-4,4,4)"><line p1="(0,0)" p2="(1,2)" stroke="blue"/></coordinates>
+</diagram>`;
+    const [response] = await run({ type: "render", token: 5, source, macros: "" });
+    expect(response.type).toBe("rendered");
+    if (response.type !== "rendered") return;
+    expect(response.svg).toContain('stroke="#0072B2"');
+    expect(response.svg).not.toContain('stroke="blue"');
+  });
+
   it("renders a tactile diagram, with braille labels", async () => {
     const source = `<diagram dimensions="(300,300)" margins="5">
   <coordinates bbox="(-4,-4,4,4)">

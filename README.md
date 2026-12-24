@@ -60,6 +60,18 @@ journals. PreTeXt does not record that distinction — its own list is flat — 
 keeps it in a `publisher_wide` list, files anything unrecognised as an individual journal,
 and says so when a newly added journal looks like it belongs in the other group.
 
+## The PreFigure engine
+
+PreFigure assets render as the author types in PreFigure's own WebAssembly build, which is
+committed in `vendor/prefigure`. To move to the latest PreFigure, then commit the result:
+
+```bash
+npm run update:prefigure
+```
+
+This changes the live preview only. Full builds use the PreFigure that the PreTeXt CLI on
+the build server installs, so the two can differ.
+
 ## The TikZ engine
 
 TikZ assets render as the author types in a TeX compiled to WebAssembly,

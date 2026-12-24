@@ -16,9 +16,11 @@ the editor each file's URL), and
 `packages/web-editor/src/generators/prefigure/worker/protocol.ts` pins the
 filenames and the version the worker expects.
 
-To update: bump the commit in `script/build-prefig-wasm.sh`, run it (needs
-`cargo` with the `wasm32-unknown-unknown` target and `wasm-pack`), and bump
-`PREFIG_WASM_VERSION` in `protocol.ts` if the crate's version changed.
+To update to the latest PreFigure: `npm run update:prefigure` (needs `cargo` with
+the `wasm32-unknown-unknown` target and `wasm-pack`, both in the devcontainer). It
+builds the tip of PreFigure's `main`, updates `BUILD` and `PREFIG_WASM_VERSION` in
+`protocol.ts`, and tests the new engine. Commit the result. For a particular
+commit, run `script/build-prefig-wasm.sh <commit>`.
 
 PreFigure is GPL-3.0; this app is AGPL-3.0. See also the NOTICE in
 `packages/web-editor/src/generators/prefigure/worker/`.
