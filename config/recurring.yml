@@ -47,6 +47,13 @@ production:
     queue: default
     schedule: every 10 minutes
 
+  # Rebuilds auto-build targets (a subscriber feature) whose source changed and
+  # then sat idle; see Target#auto_build_due?.
+  target_auto_build:
+    class: TargetAutoBuildJob
+    queue: default
+    schedule: every 15 minutes
+
   # Accounts whose deletion grace period has run out; see User#pending_deletion?.
   account_purge:
     class: AccountPurgeJob

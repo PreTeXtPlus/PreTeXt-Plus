@@ -477,4 +477,30 @@ class TargetsControllerTest < ActionDispatch::IntegrationTest
       ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &block)
       count
     end
+
+  test "the row shows a disabled auto-build switch to non-subscribers" do
+    get project_url(@project)
+
+    assert_select "span[title=?] button[role=switch][disabled]", "Auto-build is a subscriber feature"
+  end
+
+  test "a subscriber can turn auto-build on from the row" do
+    sign_in users(:subscribed)
+    project = projects(:team)
+    target = project.targets.create!(name: "Auto", kind: "website")
+
+    patch project_target_url(project, target), params: { target: { auto_build: true } },
+                                               as: :turbo_stream
+
+    assert_response :success
+    assert target.reload.auto_build?
+    assert_select "turbo-stream[action=replace][target=?]", ActionView::RecordIdentifier.dom_id(target)
+  end
+
+  test "a non-subscriber cannot turn auto-build on" do
+    patch project_target_url(@project, @target), params: { target: { auto_build: true } }
+
+    assert_not @target.reload.auto_build?
+    assert_equal "Auto-build is a subscriber feature", flash[:alert]
+  end
 end
