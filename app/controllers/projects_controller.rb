@@ -534,10 +534,14 @@ class ProjectsController < ApplicationController
   # cannot read codeload.github.com itself. The wizard has already turned the
   # author's link into a codeload URL; GithubArchiveFetcher refuses any other.
   # Answers with the ZIP or with `{ error }` for the wizard to show -- the
-  # contract of @pretextbook/import's `fetchGithubArchive`.
+  # contract of @pretextbook/import's `fetchGithubArchive`. A 404 is passed on
+  # with no `error`, because the wizard words that one better than we can: it
+  # knows the link, and so when a branch name containing "/" is the likely cause.
   def github_archive
     body = GithubArchiveFetcher.call(params[:url])
     send_data body, type: "application/zip", disposition: "attachment", filename: "github.zip"
+  rescue GithubArchiveFetcher::NotFoundError
+    head :not_found
   rescue GithubArchiveFetcher::FetchError => e
     render json: { error: e.message }, status: :unprocessable_entity
   end

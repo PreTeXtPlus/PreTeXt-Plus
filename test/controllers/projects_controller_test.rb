@@ -1804,6 +1804,18 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "That isn't a GitHub repository download.", response.parsed_body["error"]
   end
 
+  # An `error` here would replace the wizard's own 404 message, which explains
+  # how to import a branch whose name contains "/".
+  test "github_archive passes on a missing repository as a bare 404" do
+    fetcher = ->(*) { raise GithubArchiveFetcher::NotFoundError, GithubArchiveFetcher::NOT_FOUND }
+    GithubArchiveFetcher.stub(:call, fetcher) do
+      post github_archive_projects_url, params: { url: GITHUB_ARCHIVE_URL }, as: :json
+    end
+
+    assert_response :not_found
+    assert_empty response.body
+  end
+
   test "github_archive requires authentication" do
     sign_out :user
     GithubArchiveFetcher.stub(:call, ->(*) { flunk "should not download" }) do

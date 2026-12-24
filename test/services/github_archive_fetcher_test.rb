@@ -4,10 +4,11 @@ class GithubArchiveFetcherTest < ActiveSupport::TestCase
   URL = "https://codeload.github.com/PreTeXtBook/pretext/zip/HEAD".freeze
 
   # A fake Net::HTTPResponse supporting the block form of #read_body.
-  def fake_response(chunks: [ "PK\x03\x04" ], code: "200")
+  def fake_response(chunks: [ "PK\x03\x04" ], code: "200", content_length: nil)
     response = Object.new
     response.define_singleton_method(:is_a?) { |klass| code == "200" && klass == Net::HTTPSuccess }
     response.define_singleton_method(:code) { code }
+    response.define_singleton_method(:content_length) { content_length }
     response.define_singleton_method(:read_body) { |&block| chunks.each { |chunk| block.call(chunk) } }
     response
   end
@@ -68,7 +69,7 @@ class GithubArchiveFetcherTest < ActiveSupport::TestCase
 
   test "a missing or private repository says so" do
     stub_fetch(fake_response(code: "404")) do
-      error = assert_raises(GithubArchiveFetcher::FetchError) { GithubArchiveFetcher.call(URL) }
+      error = assert_raises(GithubArchiveFetcher::NotFoundError) { GithubArchiveFetcher.call(URL) }
       assert_equal GithubArchiveFetcher::NOT_FOUND, error.message
     end
   end
@@ -85,6 +86,40 @@ class GithubArchiveFetcherTest < ActiveSupport::TestCase
     stub_fetch(fake_response(chunks: [ big, big ])) do
       error = assert_raises(GithubArchiveFetcher::FetchError) { GithubArchiveFetcher.call(URL) }
       assert_match(/too large/, error.message)
+    end
+  end
+
+  test "gives up on a download that is steady but too slow" do
+    fetcher = GithubArchiveFetcher.new(URL)
+    # The clock is read once at the start and once per chunk.
+    times = [ 0, 1, GithubArchiveFetcher::DEADLINE_SECONDS + 1 ]
+    stub_fetch(fake_response(chunks: %w[a b c])) do
+      fetcher.stub(:monotonic_now, -> { times.shift }) do
+        error = assert_raises(GithubArchiveFetcher::FetchError) { fetcher.call }
+        assert_match(/took too long/, error.message)
+      end
+    end
+    assert_empty times
+  end
+
+  test "its timeouts together stay below the wizard's own 60 seconds" do
+    worst = GithubArchiveFetcher::DEADLINE_SECONDS + GithubArchiveFetcher::HTTP_OPTIONS[:read_timeout]
+    assert_operator worst, :<, 60
+    assert_equal 0, GithubArchiveFetcher::HTTP_OPTIONS[:max_retries]
+  end
+
+  test "a download shorter than its Content-Length is an error, not an archive" do
+    stub_fetch(fake_response(chunks: [ "PK\x03\x04" ], content_length: 1000)) do
+      error = assert_raises(GithubArchiveFetcher::FetchError) { GithubArchiveFetcher.call(URL) }
+      assert_match(/interrupted/, error.message)
+    end
+  end
+
+  test "a download matching its Content-Length is returned" do
+    stub_fetch(fake_response(chunks: [ "PK\x03\x04", "rest" ], content_length: 8)) do |calls|
+      assert_equal "PK\x03\x04rest", GithubArchiveFetcher.call(URL)
+      # Otherwise Content-Length could be a gzipped size.
+      assert_equal "identity", calls.sole.last[:headers]["Accept-Encoding"]
     end
   end
 
