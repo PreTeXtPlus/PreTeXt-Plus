@@ -89,7 +89,7 @@ gem "postmark-rails", "~> 0.22"
 
 gem "pay", "~> 13.8"
 
-gem "commonmarker", "~> 3.0"
+gem "commonmarker", "~> 3.1"
 
 gem "aws-sdk-s3", "~> 1.246"
 
