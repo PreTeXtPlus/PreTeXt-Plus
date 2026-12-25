@@ -83,7 +83,7 @@ gem "tailwindcss-rails", "~> 4.7"
 
 gem "jsbundling-rails", "~> 1.3"
 
-gem "stripe", "~> 21.1"
+gem "stripe", "~> 22.0"
 
 gem "postmark-rails", "~> 0.22"
 
