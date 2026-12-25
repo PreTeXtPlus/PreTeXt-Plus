@@ -91,7 +91,7 @@ gem "pay", "~> 13.8"
 
 gem "commonmarker", "~> 3.0"
 
-gem "aws-sdk-s3", "~> 1.246"
+gem "aws-sdk-s3", "~> 1.249"
 
 gem "cancancan", "~> 3.7"
 
