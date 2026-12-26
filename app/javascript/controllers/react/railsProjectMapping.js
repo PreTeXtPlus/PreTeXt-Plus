@@ -415,6 +415,8 @@ export function toEditorExercise(rec) {
  * @property {string} [source]
  * @property {string} [content_type]
  * @property {string} [url]
+ * @property {string} [digest] - What tells this version of a data file from another; sent only to
+ *   the assembler, for a build to notice that a file a diagram plots has changed.
  */
 
 /**
@@ -431,6 +433,7 @@ export function railsFileToEditor(f) {
     binary: f.text ? undefined : true,
     url: f.url ?? undefined,
     contentType: f.content_type ?? undefined,
+    digest: f.digest ?? undefined,
   };
 }
 
@@ -449,6 +452,7 @@ export function toEditorFile(rec) {
     binary: rec.binary,
     url: rec.url,
     contentType: rec.contentType,
+    digest: rec.digest,
   };
 }
 

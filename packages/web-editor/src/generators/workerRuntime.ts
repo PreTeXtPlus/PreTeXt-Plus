@@ -8,6 +8,7 @@
  * engine answers, and only the last one matters.
  */
 import type {
+  DiagramFile,
   DocinfoInputs,
   GeneratorRuntime,
   GeneratorRuntimeStatus,
@@ -44,7 +45,11 @@ export interface WorkerRuntimeConfig<Request> {
   createWorker: () => GeneratorWorkerLike<Request>;
   /** The worker's `load` message. Throwing fails the load before any worker starts. */
   loadRequest: () => WithoutToken<Request>;
-  renderRequest: (source: string, docinfo: DocinfoInputs, options: { tactile: boolean }) => WithoutToken<Request>;
+  renderRequest: (
+    source: string,
+    docinfo: DocinfoInputs,
+    options: { tactile: boolean; files: readonly DiagramFile[] },
+  ) => WithoutToken<Request>;
   /** Applied to each picture here on the main thread, where there is a DOM. A throw fails the render. */
   finishSvg?: (svg: string) => string;
   /**
@@ -211,16 +216,22 @@ export function createWorkerRuntime<Request>(config: WorkerRuntimeConfig<Request
   };
 
   // At most one render on the worker, at most one waiting (see renderQueue.ts).
-  type Job = { source: string; docinfo: DocinfoInputs; tactile: boolean; onProgress?: (message: string) => void };
-  const enqueue = createRenderQueue(async ({ source, docinfo, tactile, onProgress }: Job) => {
+  type Job = {
+    source: string;
+    docinfo: DocinfoInputs;
+    files: readonly DiagramFile[];
+    tactile: boolean;
+    onProgress?: (message: string) => void;
+  };
+  const enqueue = createRenderQueue(async ({ source, docinfo, files, tactile, onProgress }: Job) => {
     // The watchdog may have stopped the worker since this job was queued.
     await ensureWorker();
     const unwatch = watchRender();
     try {
-      const response = await send(config.renderRequest(source, docinfo, { tactile }), onProgress);
+      const response = await send(config.renderRequest(source, docinfo, { tactile, files }), onProgress);
       if (response.type !== "rendered") throw new Error("Unexpected worker response");
       const svg = config.finishSvg ? config.finishSvg(response.svg) : response.svg;
-      return { svg, annotations: response.annotations, source };
+      return { svg, annotations: response.annotations, source, notes: response.notes };
     } finally {
       unwatch();
     }
@@ -231,6 +242,7 @@ export function createWorkerRuntime<Request>(config: WorkerRuntimeConfig<Request
     return enqueue({
       source,
       docinfo: renderOptions.docinfo ?? {},
+      files: renderOptions.files ?? [],
       tactile: !!renderOptions.tactile,
       onProgress: renderOptions.onProgress,
     });

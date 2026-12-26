@@ -25,6 +25,23 @@ describe("renderInput", () => {
     );
   });
 
+  it("digests a diagram with the data files it reads to the fixture Rails pins", async () => {
+    const source = [
+      '<diagram dimensions="(300,300)">',
+      '  <!-- <read filename="old.csv" name="old"/> -->',
+      `  <read filename="iris.csv" name="iris" string-columns="['a>b']"/>`,
+      "  <read name='gone' filename = 'gone.csv'/>",
+      '  <read filename="iris.csv" name="again"/>',
+      "</diagram>",
+    ].join("\n");
+    const input = renderInputFor(generators.prefigure, source, "<docinfo/>", [
+      { name: "iris.csv", text: "a,b\n1,é\n" },
+      { name: "other.csv", text: "not read" },
+    ]);
+    expect(input).toBe([source, "", "", "iris.csv\na,b\n1,é\n", "gone.csv\n"].join(SEPARATOR));
+    expect(await sha256Hex(input)).toBe("d8408bb1aef5ba9dbd38987d6a113d68a15289a51f415ead4fcdc3fb73a83180");
+  });
+
   it("digests a TikZ asset's preamble to the fixture Rails pins, passing over one with @syntax as core does", async () => {
     const source = "\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}";
     const docinfo = [

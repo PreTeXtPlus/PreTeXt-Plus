@@ -20,6 +20,8 @@ export interface RenderResult {
   annotations: string | null;
   /** The exact source string that was rendered — what the digest must be over. */
   source: string;
+  /** What the author should know about a picture that was made all the same. */
+  notes?: readonly string[];
 }
 
 /**
@@ -28,8 +30,43 @@ export interface RenderResult {
  */
 export type DocinfoInputs = Readonly<Record<string, string>>;
 
+/** One of the project's data files, as a generator's source names it. */
+export interface DiagramFile {
+  /** Its path in the data directory: `iris.csv`. */
+  name: string;
+  /** Its text; absent for an upload, whose bytes are with the host. */
+  text?: string;
+  /** What tells one version of the file from another, where a build needs that. */
+  digest?: string;
+}
+
+/**
+ * How a generator's source uses the project's data files, for a generator that
+ * PreTeXt lets read them. A `name` is a path in the data directory. All of it is
+ * on the text of the source, which may be half typed.
+ */
+export interface GeneratorDataFiles {
+  /** The files whose contents the picture is made from, so part of the render input. */
+  inputs(source: string): string[];
+  /** Every file the source names, those among them. */
+  used(source: string): string[];
+  /** The source, naming `to` wherever it named `from`. */
+  rename(source: string, from: string, to: string): string;
+  /** What to write to read a file whose text this is. */
+  code(name: string, text?: string): string;
+  /** The source with that written into it; undefined when it has nowhere to go. */
+  add(source: string, name: string, text?: string): string | undefined;
+  /** The source with a note of each file's digest, where a build will see that it has changed. */
+  note(source: string, files: readonly DiagramFile[]): string;
+}
+
 export interface RenderOptions {
   docinfo?: DocinfoInputs;
+  /**
+   * The data files the source reads (`GeneratorDataFiles.inputs`), those the
+   * project has. An engine in the browser has no disk to find them on.
+   */
+  files?: readonly DiagramFile[];
   /**
    * The asset's ref — its `@label`, the output's basename. A server render
    * needs it to name the figure in the document it ships; a browser engine
@@ -164,6 +201,8 @@ export interface AssetGenerator {
    * a job on a build server.
    */
   renderTrigger: "live" | "manual";
+  /** How its source uses the project's data files. Absent when it can use none. */
+  dataFiles?: GeneratorDataFiles;
   /** Absent when the generator has no runtime, in the browser or on a server. */
   createRuntime?(options: GeneratorRuntimeOptions): GeneratorRuntime;
   /**

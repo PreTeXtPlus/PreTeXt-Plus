@@ -377,6 +377,15 @@ build input.
   (`runtimeFor`), started when a generated asset's pane mounts; renders are
   latest-wins. `__tests__/prefigureWasm.test.ts` drives the real engine through
   the worker handler with a stub host.
+- **PreFigure's engine has no disk**, and draws an empty plot rather than report a missing
+  file. `RenderOptions.files` carries the data files the source reads, and
+  `prefigure/worker/readData.ts` writes each `<read>` as a `<definition>` before the engine
+  sees it. It reads a csv as a build's *Python* PreFigure does, which is not how the browser's
+  engine would: it throws where a build would stop, and returns a note
+  (`RenderResult.notes`, shown under the picture) where one would go wrong quietly. It is to
+  be removed once the engine can ask the page for a file. The files are part of the render
+  input (`fileInputsFor`), after the docinfo elements; the expressions that find them are
+  repeated in Rails' `GeneratedAssetBehavior` and must match.
 - `tikz/` is TeX, the text of a `<latex-image>`, in a buffer of the `tex`
   `EditorLanguage` (highlighting and brackets only; `AssetGenerator.language`
   decides, and `Editors` hands it to `CodeEditor` and the menus while every
@@ -563,8 +572,7 @@ are in `docs/interactives-plan.md`.
 A data file is a project file kept in the folder `data/` (`isDataFile`), which is all
 that sets it apart from an interactive's file in the pool, the collab map and the host's
 hooks. The document names it, so its `ref` is an ID the author chose and it has a `title`.
-See `docs/data-files-plan.md` for the why, and for the stage not built (data for PreFigure
-diagrams).
+See `docs/data-files-plan.md` for the why.
 
 - **The link**: `<plus:dataurl ref/>`, `\plus{dataurl}{ref}`, `:dataurl{ref="…"}` →
   `<dataurl source="data/…">`, whose text is the placement's `title` (or Markdown `[text]`),
@@ -589,6 +597,14 @@ diagrams).
   exercises; `editorConfigs/dataFileDiagnostics.ts`, published with the placement markers,
   reports a missing one, and must stay silent when unsure. Scans of a `<program>`'s own
   attributes need `blankInert(…, { startTags: true })`, which otherwise blanks them.
+- **Data for a diagram** (`diagramFiles.ts`): a PreFigure `<read filename="iris.csv"/>`
+  names the file by its path inside `data/`, so there is no placeholder, and it is a change
+  of *file name* that has to be followed (`renameFileInDiagrams` in `Editors`), in images and
+  in figures written out in the document. What a generator's source does with files is its
+  registry entry's `dataFiles` (`GeneratorDataFiles`; only PreFigure's has one). Assembly
+  puts a note with the file's digest inside each `<diagram>` that reads one
+  (`noteDiagramFiles`), because the CLI redraws a diagram only when its source changes; the
+  digest comes from the host (`ProjectFile.digest`), which sends it only for assembly.
 - A path typed by hand is not followed by a rename, but counts as use (`buildDataFileView`).
 - **Text or upload** is decided by `dataFileContent`: a text ending, valid UTF-8, no NUL,
   at most 1 MB. An upload opens too (its drawer has the embed code), with
@@ -602,7 +618,9 @@ diagrams).
   told to, and drops an author's own otherwise: a build stops at a declared directory that
   is missing.
 - UI: `toc/DataFileList.tsx` under the snippets, `create/NewDataFileForm.tsx`,
-  `settings/DataFileSettings.tsx`. Shown only when the host passes `projectFiles`.
+  `settings/DataFileSettings.tsx`, `settings/ImageDataFiles.tsx` (an image's "Data"), and
+  `DataFilePreview.tsx`, the pane of an open file, which draws a diagram that reads it. Shown
+  only when the host passes `projectFiles`.
 
 ### Collaboration (`src/collab/`)
 

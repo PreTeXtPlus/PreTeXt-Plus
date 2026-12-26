@@ -1,13 +1,15 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import type { Asset } from "../types/editor";
 import { PREVIEW_IMAGE_CLASS } from "./AssetPreview";
 import {
   docinfoInputsFor,
+  fileInputsFor,
   GeneratorRenderError,
   generatorFor,
   renderInputFor,
   sha256Hex,
+  type DiagramFile,
   type DocinfoInputs,
   type GeneratorRuntime,
   type GeneratorRuntimeStatus,
@@ -25,6 +27,8 @@ export interface GeneratedAssetPreviewProps {
   asset: Asset;
   /** The docinfo in force, parts of which are the render's input (`docinfoInputElements`). */
   docinfo: string;
+  /** The project's data files, which are the render's input too where the source reads one. */
+  files?: readonly DiagramFile[];
   /** The generator's engine, or undefined when the host configured none. */
   runtime: GeneratorRuntime | undefined;
   /**
@@ -39,11 +43,20 @@ export interface GeneratedAssetPreviewProps {
   debounceMs?: number;
 }
 
+/** A picture rendered here: where it is, what it was made from, and what to say of it. */
+interface Picture {
+  url: string;
+  digest: string;
+  notes: readonly string[];
+}
+
 /** What `Editors` can ask of the pane: a render, for a generator rendered on request. */
 export interface GeneratedAssetPreviewHandle {
   /** Render the source as it is now. Nothing happens for a generator that renders live. */
   render(): void;
 }
+
+const NO_FILES: readonly DiagramFile[] = [];
 
 /** Typing settles for this long before the engine is asked to render. */
 export const RENDER_DEBOUNCE_MS = 1000;
@@ -83,7 +96,8 @@ const useElapsedSeconds = (startedAt: number | null) => {
  * mid-render leaves the stored picture honestly stale rather than wrongly
  * current. A picture the host fails to store is reported beneath it, with a
  * retry. The picture on screen, fresh or stored, can be downloaded as
- * `<ref>.svg`.
+ * `<ref>.svg`. A data file the source reads is as much its input as the source
+ * is: an edit to one makes the picture out of date, and renders it again.
  *
  * A generator with a tactile output (PreFigure) gets a Visual / Tactile switch.
  * Tactile renders live the same way, but are only shown and offered for
@@ -93,7 +107,9 @@ const useElapsedSeconds = (startedAt: number | null) => {
  */
 const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedAssetPreviewProps>(
   function GeneratedAssetPreview(
-    { asset, docinfo, runtime, onOutput, downloadUrlFor, readOnly, debounceMs = RENDER_DEBOUNCE_MS },
+    {
+      asset, docinfo, files = NO_FILES, runtime, onOutput, downloadUrlFor, readOnly, debounceMs = RENDER_DEBOUNCE_MS,
+    },
     ref,
   ) {
     const generator = generatorFor(asset.sourceFormat);
@@ -101,18 +117,26 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
     const { status, progress, error: loadError } = useRuntimeStatus(runtime);
     const source = asset.source ?? "";
 
-    // The digest of what the buffer holds now, for the "current / out of date" line.
+    // Everything a render now would be made from: a string, so that an effect
+    // depending on it runs when one of those things changes and not when a
+    // file that has nothing to do with this picture does.
+    const input = useMemo(
+      () => (generator ? renderInputFor(generator, source, docinfo, files) : ""),
+      [generator, source, docinfo, files],
+    );
+
+    // The digest of it, for the "current / out of date" line.
     const [currentDigest, setCurrentDigest] = useState<string | null>(null);
     useEffect(() => {
       if (!generator) return;
       let live = true;
-      void sha256Hex(renderInputFor(generator, source, docinfo)).then((hex) => {
+      void sha256Hex(input).then((hex) => {
         if (live) setCurrentDigest(hex);
       });
       return () => {
         live = false;
       };
-    }, [generator, source, docinfo]);
+    }, [generator, input]);
 
     // Start the engine once there is something to render with it. A read-only
     // view has nothing to re-render: the stored picture is the picture.
@@ -120,11 +144,11 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
       if (runtime && status === "idle" && generator && !readOnly) void runtime.load().catch(() => {});
     }, [runtime, status, generator, readOnly]);
 
-    const [rendered, setRendered] = useState<{ url: string; digest: string } | null>(null);
+    const [rendered, setRendered] = useState<Picture | null>(null);
     // Which output the pane shows, for a generator with a tactile one.
     const [view, setView] = useState<"visual" | "tactile">("visual");
     const tactileView = view === "tactile" && !!generator?.tactile;
-    const [tactile, setTactile] = useState<{ url: string; digest: string } | null>(null);
+    const [tactile, setTactile] = useState<Picture | null>(null);
     const [isRendering, setIsRendering] = useState(false);
     const [renderProgress, setRenderProgress] = useState<string | null>(null);
     // When the render under way began, for the seconds beside a server render's progress.
@@ -134,14 +158,15 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
     const [renderError, setRenderError] = useState<{ message: string; log?: string; tactile: boolean } | null>(null);
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const [saveFailure, setSaveFailure] = useState<{ message: string; output: GeneratedAssetOutput } | null>(null);
-    // What the host has been handed this session, so the same render is not sent twice.
-    const sentDigests = useRef(new Set<string>());
+    // What the host was last handed, so the same render is not sent twice. Only the
+    // last: a source changed and changed back has to be sent again.
+    const lastSentDigest = useRef<string | null>(null);
     // The props as of the latest render. A render is awaited across keystrokes,
     // and its closure's `source` is by definition the one it rendered, so whether
     // typing has overtaken it — and which asset to hand the host — is read here.
-    const latest = useRef({ asset, source, docinfo, onOutput });
+    const latest = useRef({ asset, source, docinfo, files, input, onOutput });
     useEffect(() => {
-      latest.current = { asset, source, docinfo, onOutput };
+      latest.current = { asset, source, docinfo, files, input, onOutput };
     });
 
     // Hand the host a render to store. A failure forgets the digest, so a retry —
@@ -149,12 +174,12 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
     const store = async (output: GeneratedAssetOutput) => {
       const { asset: current, onOutput: send } = latest.current;
       if (!send) return;
-      sentDigests.current.add(output.previewInputDigest);
+      lastSentDigest.current = output.previewInputDigest;
       setSaveFailure(null);
       try {
         await send(current, output);
       } catch (cause) {
-        sentDigests.current.delete(output.previewInputDigest);
+        if (lastSentDigest.current === output.previewInputDigest) lastSentDigest.current = null;
         setSaveFailure({ message: cause instanceof Error ? cause.message : String(cause), output });
       }
     };
@@ -162,11 +187,12 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
     useEffect(() => () => void (rendered && URL.revokeObjectURL(rendered.url)), [rendered]);
     useEffect(() => () => void (tactile && URL.revokeObjectURL(tactile.url)), [tactile]);
 
-    // Render `source` against `docinfo`: show the picture, and hand the host
-    // only a render of the source as it is *now* — one that typing has
+    // Render the source as it is: show the picture, and hand the host only a
+    // render of the source as it is once that is done — one that typing has
     // overtaken is shown but not stored. A tactile render is only shown.
-    const runRender = async (renderSource: string, renderDocinfo: string, asTactile = false) => {
+    const runRender = async (asTactile = false) => {
       if (!runtime || !generator) return;
+      const { source: renderSource, docinfo: renderDocinfo, files: renderFiles } = latest.current;
       const inputs: DocinfoInputs = docinfoInputsFor(generator, renderDocinfo);
       setIsRendering(true);
       setRenderProgress(null);
@@ -174,23 +200,29 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
       try {
         const result = await runtime.render(renderSource, {
           docinfo: inputs,
+          files: fileInputsFor(generator, renderSource, renderFiles),
           ref: latest.current.asset.ref,
           onProgress: (message) => setRenderProgress(message),
           ...(asTactile ? { tactile: true } : {}),
         });
-        const digest = await sha256Hex(renderInputFor(generator, result.source, renderDocinfo));
+        const digest = await sha256Hex(renderInputFor(generator, result.source, renderDocinfo, renderFiles));
+        const picture = (): Picture => ({
+          url: URL.createObjectURL(new Blob([result.svg], { type: "image/svg+xml" })),
+          digest,
+          notes: result.notes ?? [],
+        });
         setRenderError((previous) => (previous?.tactile === asTactile ? null : previous));
         if (asTactile) {
-          setTactile({ url: URL.createObjectURL(new Blob([result.svg], { type: "image/svg+xml" })), digest });
+          setTactile(picture());
           return;
         }
         setRendered((previous) => {
           if (previous) URL.revokeObjectURL(previous.url);
-          return { url: URL.createObjectURL(new Blob([result.svg], { type: "image/svg+xml" })), digest };
+          return picture();
         });
         const now = latest.current;
-        const liveDigest = await sha256Hex(renderInputFor(generator, now.source, now.docinfo));
-        if (digest === liveDigest && digest !== now.asset.previewInputDigest && !sentDigests.current.has(digest)) {
+        const liveDigest = await sha256Hex(now.input);
+        if (digest === liveDigest && digest !== now.asset.previewInputDigest && digest !== lastSentDigest.current) {
           void store({ svg: result.svg, previewInputDigest: digest });
         }
       } catch (cause) {
@@ -214,8 +246,8 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
 
     const canRender = !!runtime && status === "ready" && !!generator && !!asset.ref && !readOnly;
 
-    // A live engine renders on a debounce whenever the source (or docinfo)
-    // change; a manual one only when asked. Only the output on view renders,
+    // A live engine renders on a debounce whenever the source (or the docinfo,
+    // or a data file it reads) changes; a manual one only when asked. Only the output on view renders,
     // at once when the author has just switched to it — unless its picture is
     // already of the source as it stands.
     const shownDigest = tactileView ? tactile?.digest : rendered?.digest;
@@ -226,15 +258,15 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
       lastView.current = tactileView;
       if (manual || !canRender || upToDate) return;
       const timer = setTimeout(
-        () => void runRenderRef.current(source, docinfo, tactileView),
+        () => void runRenderRef.current(tactileView),
         switched ? 0 : debounceMs,
       );
       return () => clearTimeout(timer);
-    }, [manual, canRender, source, docinfo, debounceMs, tactileView, upToDate]);
+    }, [manual, canRender, input, debounceMs, tactileView, upToDate]);
 
     const renderNow = () => {
       if (!manual || !canRender || isRendering) return;
-      void runRenderRef.current(latest.current.source, latest.current.docinfo);
+      void runRenderRef.current();
     };
     useImperativeHandle(ref, () => ({ render: renderNow }));
 
@@ -255,6 +287,7 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
     // another origin, where `download` is ignored, so the host says how to ask for
     // it as an attachment; a new tab keeps the editor if a host hasn't.
     const downloadUrl = tactileView ? tactile?.url : (rendered?.url ?? downloadUrlFor?.(asset) ?? asset.url);
+    const notes = (tactileView ? tactile : rendered)?.notes ?? [];
     const viewError = renderError && renderError.tactile === tactileView ? renderError : null;
 
     const rendering = `${renderProgress ?? "Making preview…"}${manual && elapsed > 0 ? ` (${elapsed}s)` : ""}`;
@@ -329,6 +362,16 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
           >
             {isRendering ? "Making preview…" : hasPicture ? "Refresh" : "Preview"}
           </button>
+        )}
+        {!viewError && notes.length > 0 && (
+          <ul
+            data-testid="generated-asset-notes"
+            className="m-0 flex max-w-full max-h-48 flex-none list-none flex-col gap-1 overflow-auto rounded border border-amber-200 bg-amber-50 px-3 py-2 text-[0.75rem] text-amber-900"
+          >
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
         )}
         {viewError && (
           <pre

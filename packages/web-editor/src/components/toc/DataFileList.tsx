@@ -18,12 +18,13 @@ const DataFileList = ({ canCreate }: DataFileListProps) => {
   const divisions = useEditorStore((s) => s.divisions);
   const snippets = useEditorStore((s) => s.projectSnippets);
   const exercises = useEditorStore((s) => s.projectExercises);
+  const assets = useEditorStore((s) => s.projectAssets);
   const files = useEditorStore((s) => s.projectFiles);
   const openItem = useEditorStore((s) => s.openItem);
   const openFile = useEditorStore((s) => s.openFile);
   const startCreate = useEditorStore((s) => s.startCreate);
 
-  const rows = buildDataFileView({ divisions, snippets, exercises }, files);
+  const rows = buildDataFileView({ divisions, snippets, exercises, assets }, files);
   if (rows.length === 0 && !canCreate) return null;
 
   const openRow = (row: DataFileRow) => {
@@ -66,7 +67,7 @@ const DataFileList = ({ canCreate }: DataFileListProps) => {
       </div>
       {rows.length === 0 ? (
         <p className="m-0 pb-2 px-3 text-slate-400 text-[0.78rem]">
-          A file for readers to download, or for a program to read.
+          A file for readers to download, or for a program or a diagram to read.
         </p>
       ) : (
         <ul className="list-none m-0 pt-0 px-0 pb-1">

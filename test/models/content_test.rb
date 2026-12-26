@@ -560,6 +560,30 @@ class ContentTest < ActiveSupport::TestCase
                  Digest::SHA256.hexdigest(asset.render_input(docinfo))
   end
 
+  # The project's csv is an input too, by the name the diagram reads it by. The hex is
+  # the one the web-editor's generators test pins.
+  test "a diagram's render input takes in the data files it reads, and digests to the fixture the web-editor pins" do
+    asset = generated_asset(source: <<~XML.strip)
+      <diagram dimensions="(300,300)">
+        <!-- <read filename="old.csv" name="old"/> -->
+        <read filename="iris.csv" name="iris" string-columns="['a>b']"/>
+        <read name='gone' filename = 'gone.csv'/>
+        <read filename="iris.csv" name="again"/>
+      </diagram>
+    XML
+    asset.project.files.create!(ref: "iris", path: "data/iris.csv", source: "a,b\n1,é\n")
+    asset.project.files.create!(ref: "other", path: "data/other.csv", source: "not read")
+
+    assert_equal %w[ iris.csv gone.csv ], asset.data_file_names
+    assert_equal [ asset.source, "", "", "iris.csv\na,b\n1,é\n", "gone.csv\n" ].join("\n\u0000\n"),
+                 asset.render_input("<docinfo/>")
+    assert_equal "d8408bb1aef5ba9dbd38987d6a113d68a15289a51f415ead4fcdc3fb73a83180", Digest::SHA256.hexdigest(asset.render_input("<docinfo/>"))
+  end
+
+  test "only a diagram that can read data files names any" do
+    assert_empty generated_asset(source: '<read filename="iris.csv"/>', source_format: "tikz").data_file_names
+  end
+
   test "docinfo_element_inner passes over an element with @syntax, as core does" do
     docinfo = '<latex-image-preamble syntax="PGF">no</latex-image-preamble><latex-image-preamble>yes</latex-image-preamble>'
     assert_equal "yes", Content.docinfo_element_inner(docinfo, "latex-image-preamble")
@@ -583,6 +607,18 @@ class ContentTest < ActiveSupport::TestCase
     assert asset.preview_current?
     asset.project.docinfo = "<docinfo><macros>\\newcommand{\\N}{x}</macros></docinfo>"
     assert_not asset.preview_current?, "macros are an input to the render"
+  end
+
+  test "preview_current? holds only while a data file the diagram reads is as it was" do
+    asset = generated_asset(source: '<diagram><read filename="iris.csv" name="iris"/></diagram>')
+    iris = asset.project.files.create!(ref: "iris", path: "data/iris.csv", source: "a,b\n1,2\n")
+    attach_svg(asset)
+    asset.preview_input_digest = Digest::SHA256.hexdigest(asset.render_input)
+    assert asset.preview_current?
+
+    iris.update!(source: "a,b\n1,3\n")
+    asset.project.files.reset
+    assert_not asset.preview_current?, "the data is an input to the render"
   end
 
   test "preview_current? is false with no picture or no digest" do

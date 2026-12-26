@@ -45,11 +45,12 @@ export function createPrefigureRuntime(
       // Optional: a host that doesn't serve braille has visual diagrams only.
       brailleUrl: options.assetUrls?.[PREFIG_BRAILLE_MODULE] ? urlOf(PREFIG_BRAILLE_MODULE) : undefined,
     }),
-    renderRequest: (source, docinfo, { tactile }) => ({
+    renderRequest: (source, docinfo, { tactile, files }) => ({
       type: "render",
       source,
       macros: docinfo.macros ?? "",
       ...(tactile ? { tactile } : {}),
+      ...(files.length ? { files: files.map(({ name, text }) => ({ name, text })) } : {}),
     }),
   });
 }

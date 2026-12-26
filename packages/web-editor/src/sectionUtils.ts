@@ -20,6 +20,7 @@ import type {
 } from "./types/sections";
 import { derivePretextContent, type DerivedPretextResult } from "./contentConversion";
 import { resolveAssetRef, type GeneratedSourceIncluder } from "./assetTransforms";
+import { noteDiagramFiles } from "./diagramFiles";
 import { escapeAttribute, escapeText, unescapeAttribute } from "./xmlUtils";
 import { DEFAULT_DOENETML_VERSION, DOENET_STATIC_FALLBACK, docinfoHasDoenetml, doenetmlCdata } from "./doenet";
 import { fileName, INTERACTIVE_UNSTORED_ATTRS, isAuthoredInteractive } from "./interactives";
@@ -4680,7 +4681,7 @@ export function assembleFullProjectSource(
   files: ProjectFile[] = [],
 ): string {
   const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set());
-  return wrapInPretextDocument(body, docinfo, lang);
+  return wrapInPretextDocument(noteDiagramFiles(body, files), docinfo, lang);
 }
 
 /**
@@ -4909,7 +4910,11 @@ export function assembleProjectFiles(
   externalDirectory?: string,
 ): SourceFile[] {
   const sink: SourceFileSink = { files: new Map(), divisions: true, externalDirectory };
-  const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set(), sink);
+  const body = noteDiagramFiles(
+    resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set(), sink),
+    files,
+  );
+  for (const [path, content] of sink.files) sink.files.set(path, noteDiagramFiles(content, files, path));
 
   // The docinfo's DoenetML version depends on what the document uses, and the
   // document is now every file.

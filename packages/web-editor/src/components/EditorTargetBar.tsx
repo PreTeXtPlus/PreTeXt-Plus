@@ -11,6 +11,7 @@ import { fileName, isInteractive } from "../interactives";
 import { buildDataFileView, dataFileTitle, isDataFile } from "../dataFiles";
 import FileSettings from "./settings/FileSettings";
 import DataFileSettings, { type DataFileActions } from "./settings/DataFileSettings";
+import type { ImageDataActions } from "./settings/ImageDataFiles";
 import type { FileActions } from "./settings/InteractiveFiles";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
 import { useDivisionActions } from "./toc/useDivisionActions";
@@ -32,6 +33,8 @@ export interface EditorTargetBarProps {
   fileActions?: FileActions;
   /** The same for a data file; absent for a reader. */
   dataFileActions?: DataFileActions;
+  /** What can be done about the data an image reads; absent for a reader. */
+  imageDataActions?: ImageDataActions;
   /** Persist an asset metadata edit — see `AssetSettings`' `onSave`. */
   onSaveAsset: (asset: Asset, prevRef: string) => Promise<void>;
   /** Offer "Replace image…", which opens the "Replace asset" form. */
@@ -100,6 +103,7 @@ const EditorTargetBar = ({
   onSaveAsset,
   fileActions,
   dataFileActions,
+  imageDataActions,
   canReplaceAsset,
 }: EditorTargetBarProps) => {
   const startCreate = useEditorStore((s) => s.startCreate);
@@ -130,9 +134,11 @@ const EditorTargetBar = ({
   const rootXmlId = rootDivision?.xmlId ?? null;
   const dataFileRow = useMemo(() => {
     if (target?.kind !== "file" || !isDataFile(target.file)) return undefined;
-    const project = { divisions, snippets: projectSnippets, exercises: projectExercises };
+    const project = {
+      divisions, snippets: projectSnippets, exercises: projectExercises, assets: projectAssets,
+    };
     return buildDataFileView(project, projectFiles).find((r) => r.ref === target.file.ref);
-  }, [target, divisions, projectSnippets, projectExercises, projectFiles]);
+  }, [target, divisions, projectSnippets, projectExercises, projectAssets, projectFiles]);
   const notPlaced = useMemo(() => {
     if (!target) return false;
     if (target.kind === "file") return dataFileRow?.status === "unused";
@@ -305,6 +311,7 @@ const EditorTargetBar = ({
                 embedFormat={embedFormat}
                 inDocument={!notPlaced}
                 usedAs={dataFileRow?.usedAs}
+                usedByAssets={dataFileRow?.usedByAssets}
                 actions={dataFileActions}
               />
             )}
@@ -326,6 +333,7 @@ const EditorTargetBar = ({
                     ? (asset) => startCreate({ kind: "asset", replaceRef: asset.ref })
                     : undefined
                 }
+                dataActions={imageDataActions}
                 readOnly={readOnly}
               />
             )}

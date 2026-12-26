@@ -29,7 +29,17 @@ export const PREFIG_BRAILLE_MODULE = "prefigure_braille.js";
 
 export type PrefigureWorkerRequest =
   | { type: "load"; token: number; glueUrl: string; wasmUrl: string; brailleUrl?: string }
-  /** `tactile`: PreFigure's tactile output — braille labels, sized for embossing. */
-  | { type: "render"; token: number; source: string; macros: string; tactile?: boolean };
+  /**
+   * `tactile`: PreFigure's tactile output — braille labels, sized for embossing.
+   * `files`: the data files the source reads, by the name it reads them by.
+   */
+  | {
+      type: "render";
+      token: number;
+      source: string;
+      macros: string;
+      tactile?: boolean;
+      files?: readonly { name: string; text?: string }[];
+    };
 
 export type PrefigureWorkerResponse = GeneratorWorkerResponse;

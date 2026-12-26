@@ -9,7 +9,7 @@ import { forwardRef, useImperativeHandle } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import Editors from "../components/Editors";
 import type { Division } from "../types/sections";
-import type { EditorContentChange, Exercise, ProjectFile, Snippet } from "../types/editor";
+import type { Asset, EditorContentChange, Exercise, ProjectFile, Snippet } from "../types/editor";
 
 vi.mock("../components/CodeEditor", () => {
   const Mock = forwardRef(
@@ -400,5 +400,140 @@ describe("an interactive", () => {
     await click("Create");
     expect(screen.getByText(/An interactive can't have the ID "data"/)).toBeInTheDocument();
     expect(onCreateExercise).not.toHaveBeenCalled();
+  });
+});
+
+describe("a data file a diagram reads", () => {
+  const plot: Asset = {
+    id: "a1", ref: "plot", title: "Petals", sourceFormat: "prefigure", shortDescription: "Petals",
+    source: '<diagram>\n  <read filename="iris.csv" name="iris"/>\n</diagram>',
+  };
+  const blank: Asset = { ...plot, id: "a2", ref: "blank", title: "Blank", source: "<diagram>\n</diagram>" };
+  const renderPlots = (overrides: Partial<Parameters<typeof Editors>[0]> = {}) =>
+    renderEditors({
+      divisions: [{ ...divisions[0], source: '<plus:image ref="plot"/>' }],
+      projectSnippets: [],
+      projectExercises: [],
+      projectAssets: [plot, blank],
+      onPreviewRebuild: async () => {},
+      ...overrides,
+    });
+  const openImage = async (ref: string) => {
+    // The tab of the view that is showing would hide it.
+    if (!screen.queryByTestId(`asset-row-${ref}`)) fireEvent.click(screen.getByTestId("explorer-tab-assets"));
+    fireEvent.click(within(screen.getByTestId(`asset-row-${ref}`)).getAllByRole("button")[0]);
+    if (!screen.queryByTestId("image-data-files")) fireEvent.click(screen.getByTestId("settings-drawer-toggle"));
+  };
+  const data = () => within(screen.getByTestId("image-data-files"));
+
+  it("counts as used, and shows what to write in one", () => {
+    renderPlots();
+    showSnippets();
+    expect(list().getAllByRole("listitem")[0].textContent).toBe("Irisiris.csv");
+    open("iris");
+    const settings = within(screen.getByTestId("data-file-settings"));
+    expect(field("Use as").value).toBe("diagram");
+    expect(settings.getByTestId("settings-embed-code")).toHaveTextContent('<read filename="iris.csv" name="iris"/>');
+    expect(screen.getByTestId("data-file-settings")).toHaveTextContent("Read by “Petals”");
+  });
+
+  it("has a diagram that reads it for its preview, and the author's choice of several", () => {
+    renderPlots({ projectAssets: [plot, blank, { ...plot, id: "a3", ref: "plot2", title: "Sepals" }] });
+    showSnippets();
+    open("iris");
+    const preview = within(screen.getByTestId("data-file-preview"));
+    expect(preview.getAllByRole("option").map((o) => o.textContent)).toEqual(["Petals", "Sepals"]);
+    expect(preview.getByTestId("asset-preview")).toBeInTheDocument();
+    open("budget");
+    expect(screen.getByTestId("data-file-preview")).toHaveTextContent("has no preview of its own");
+  });
+
+  it("takes its new file name to the diagram", async () => {
+    const { sources } = renderPlots();
+    showSnippets();
+    open("iris");
+    await commit("File name", "flowers.csv");
+    expect(sources()).toEqual({ plot: plot.source!.replace("iris.csv", "flowers.csv") });
+  });
+
+  it("is deleted only after saying which images need it", async () => {
+    const { sources } = renderPlots();
+    showSnippets();
+    open("iris");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await click("Delete file");
+    expect(confirm).toHaveBeenCalledWith("Delete iris.csv from the project? These images read it and can't be drawn without it: “Petals”.");
+    // What reads it stays, so that the image can say what it is missing.
+    expect(sources()).toEqual({});
+    await openImage("plot");
+    expect(data().getByTestId("image-data-file-iris.csv")).toHaveTextContent("not in the project");
+  });
+
+  it("is listed with the image, which opens it, and can be read by another", async () => {
+    const { sources } = renderPlots();
+    await openImage("plot");
+    expect(data().getAllByRole("listitem").map((row) => row.textContent)).toEqual(["iris.csv"]);
+    // An upload is not offered, nor what it reads already.
+    expect(within(field("Add data")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Add data…", "New data file…"]);
+
+    await openImage("blank");
+    expect(data().queryAllByRole("listitem")).toEqual([]);
+    type("Add data", "iris");
+    expect(sources()).toEqual({ blank: '<diagram>\n  <read filename="iris.csv" name="iris"/>\n</diagram>' });
+    expect(screen.getByTestId("code-editor")).toHaveValue(sources().blank);
+
+    fireEvent.click(data().getByRole("button", { name: "iris.csv" }));
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Iris");
+  });
+
+  it("can be made for an image, which then reads it and is open again", async () => {
+    const { onCreateFile, sources } = renderPlots();
+    await openImage("blank");
+    type("Add data", "\u0000new");
+    expect(screen.getByTestId("new-item-pane")).toHaveTextContent("The image blank will read this file");
+    choose("Heights in cm.csv", "h;w\n1;2\n");
+    await click("Create");
+    expect(onCreateFile).toHaveBeenCalledWith(expect.objectContaining({ path: "data/Heights-in-cm.csv" }));
+    expect(sources()).toEqual({
+      blank: '<diagram>\n  <read filename="Heights-in-cm.csv" name="Heights_in_cm" delimiter=";"/>\n</diagram>',
+    });
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Blank");
+  });
+
+  it("can be filled in where an image reads one that is missing", async () => {
+    const { onCreateFile, sources } = renderPlots({ projectFiles: [] });
+    await openImage("plot");
+    await click("Add it…");
+    expect(screen.getByTestId("new-item-heading")).toHaveTextContent("Add missing data file");
+    // The image's own settings are still there, behind the form.
+    const form = within(screen.getByTestId("new-item-pane"));
+    expect(["Title", "ID", "File name"].map((label) => (form.getByLabelText(label) as HTMLInputElement).value)).toEqual([
+      "Iris", "iris", "iris.csv",
+    ]);
+    // A chosen csv is stored under the name the diagram reads it by.
+    choose("download (3).csv", "a\n1\n");
+    expect(field("File name").value).toBe("iris.csv");
+    await click("Create");
+    expect(onCreateFile).toHaveBeenCalledWith(expect.objectContaining({ path: "data/iris.csv", source: "a\n1\n" }));
+    expect(sources()).toEqual({});
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Petals");
+  });
+
+  it("is followed by the diagram when it is given another name instead, and opens if it is empty", async () => {
+    const { sources } = renderPlots({ projectFiles: [] });
+    await openImage("plot");
+    await click("Add it…");
+    type("File name", "irises.tsv");
+    await click("Create");
+    expect(sources()).toEqual({ plot: plot.source!.replace("iris.csv", "irises.tsv") });
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Iris");
+    expect(screen.getByTestId("data-file-settings")).toBeInTheDocument();
+  });
+
+  it("offers a reader the list and nothing to change", async () => {
+    renderPlots({ readOnly: true });
+    await openImage("plot");
+    expect(data().getByRole("button", { name: "iris.csv" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Add data")).toBeNull();
   });
 });

@@ -46,6 +46,13 @@ module Content::GeneratedAssetBehavior
   }.freeze
   RENDER_INPUT_SEPARATOR = "\n\u0000\n".freeze
 
+  # The generators whose source reads the project's data files: a PreFigure
+  # `<read filename="iris.csv"/>` plots `data/iris.csv`. The expressions are the
+  # web-editor's too (generators/prefigure/dataFiles.ts), for the same reason.
+  READS_DATA_FILES = %w[ prefigure ].freeze
+  READ_TAG = /<read(?=[\s\/>])(?:[^>"']|"[^"]*"|'[^']*')*>/
+  READ_FILENAME = /\sfilename\s*=\s*(?:"([^"]*)"|'([^']*)')/
+
   included do
     validates :source_format, inclusion: { in: [ "pretext", *ELEMENTS.keys ] }, if: :authored_asset?
     validate :preview_is_svg, if: :generated_asset?
@@ -74,18 +81,33 @@ module Content::GeneratedAssetBehavior
     ELEMENTS[source_format] if generated_asset?
   end
 
+  # The names of the data files the source reads, each once, in the order it first
+  # reads them. A name is a path inside the data folder.
+  def data_file_names
+    return [] unless READS_DATA_FILES.include?(source_format)
+
+    source.to_s.gsub(/<!--[\s\S]*?-->/, "").scan(READ_TAG)
+      .filter_map { |tag| tag.match(READ_FILENAME)&.captures&.compact&.first.presence }.uniq
+  end
+
   # The exact string whose sha256 is `preview_input_digest`: the source, then the inner
-  # text of each docinfo element the generator reads, joined by a separator no author
-  # would type.
+  # text of each docinfo element the generator reads, then the name and text of each data
+  # file the source reads, joined by a separator no author would type. A file that is
+  # missing, or an upload, whose text no browser has, goes in by its name alone.
   def render_input(docinfo = project&.effective_docinfo)
     parts = [ source.to_s ]
     DOCINFO_INPUT_ELEMENTS.fetch(source_format.to_s, []).each do |element|
       parts << self.class.docinfo_element_inner(docinfo.to_s, element)
     end
+    data_file_names.each do |name|
+      # Looked for in the loaded association: a project's images are rendered to JSON together.
+      file = project&.files&.to_a&.find { |f| f.path == "#{Content::FileBehavior::DATA_FOLDER}#{name}" }
+      parts << "#{name}\n#{file.source if file&.text_file?}"
+    end
     parts.join(RENDER_INPUT_SEPARATOR)
   end
 
-  # Whether the stored picture was rendered from the source (and docinfo) as they are now.
+  # Whether the stored picture was rendered from the source (and docinfo, and data) as they are now.
   def preview_current?
     generated_asset? && file_attached? && preview_input_digest.present? &&
       preview_input_digest == Digest::SHA256.hexdigest(render_input)

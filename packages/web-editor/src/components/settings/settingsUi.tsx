@@ -108,6 +108,39 @@ export const SettingsActions = ({ actions }: { actions: SettingsAction[] }) =>
     </div>
   );
 
+/** A piece of source to paste somewhere, with a button that copies it. */
+export const CodeToCopy = ({ code, title }: { code: string; title: string }) => {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div className="flex items-start gap-1.5 min-w-0">
+      <code
+        data-testid="settings-embed-code"
+        className="flex-1 min-w-0 font-mono text-[0.75rem] text-slate-900 bg-white border border-slate-200 rounded py-1 px-2 whitespace-pre-wrap break-all"
+      >
+        {code}
+      </code>
+      <button
+        type="button"
+        className={clsx(
+          "text-[0.75rem] py-0.5 px-2 border rounded cursor-pointer whitespace-nowrap shrink-0",
+          copied
+            ? "text-emerald-600 border-emerald-300 bg-emerald-50"
+            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
+        )}
+        onClick={copy}
+        title={title}
+      >
+        {copied ? "Copied!" : "Copy"}
+      </button>
+    </div>
+  );
+};
+
 /**
  * The code that embeds this item in a division, in whichever source format
  * the author is going to paste it into — raw `<plus:.../>` XML doesn't survive
@@ -121,13 +154,6 @@ export const EmbedCode = ({
   defaultFormat: SourceFormat;
 }) => {
   const [format, setFormat] = useState<SourceFormat>(defaultFormat);
-  const [copied, setCopied] = useState(false);
-  const code = codeFor(format);
-  const copy = () => {
-    navigator.clipboard?.writeText(code).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
   // The code gets a full-width row of its own below the label and format
   // picker: next to them it had only the label grid's value column, which a
   // long ref pushed past the drawer's edge, taking the Copy button with it.
@@ -147,27 +173,7 @@ export const EmbedCode = ({
           ))}
         </select>
       </SettingsField>
-      <div className="flex items-start gap-1.5 min-w-0">
-        <code
-          data-testid="settings-embed-code"
-          className="flex-1 min-w-0 font-mono text-[0.75rem] text-slate-900 bg-white border border-slate-200 rounded py-1 px-2 whitespace-pre-wrap break-all"
-        >
-          {code}
-        </code>
-        <button
-          type="button"
-          className={clsx(
-            "text-[0.75rem] py-0.5 px-2 border rounded cursor-pointer whitespace-nowrap shrink-0",
-            copied
-              ? "text-emerald-600 border-emerald-300 bg-emerald-50"
-              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100",
-          )}
-          onClick={copy}
-          title="Copy embed code to clipboard"
-        >
-          {copied ? "Copied!" : "Copy"}
-        </button>
-      </div>
+      <CodeToCopy code={codeFor(format)} title="Copy embed code to clipboard" />
     </div>
   );
 };

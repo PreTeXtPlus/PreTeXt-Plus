@@ -126,7 +126,7 @@ export type {
 } from "./importAssets";
 // Data files: a project file in `data/`, which the document links to (see docs/data-files-plan.md).
 export { DATA_FOLDER, isDataFile, buildDataFileView } from "./dataFiles";
-export type { DataFileRow, DataFileStatus, DataFileSources } from "./dataFiles";
+export type { DataFileRow, DataFileStatus, DataFileSources, DataFileUse } from "./dataFiles";
 // Doenet activities: an exercise written in DoenetML (see docs/doenet-plan.md).
 export {
   DEFAULT_DOENETML_VERSION,

@@ -3,13 +3,14 @@
  *
  * The source, then the inner text of each docinfo element the generator's
  * render depends on (core writes `<macros>` and the generator's preamble into
- * the generator's publication file for a real build), joined by a separator no
- * author would type. The docinfo pieces are read with a regex, not an XML
+ * the generator's publication file for a real build), then each data file the
+ * source reads, its name and its text, joined by a separator no author would
+ * type. The docinfo pieces are read with a regex, not an XML
  * parser, so this side and Rails' `Asset#render_input` produce the same bytes
  * without having to agree on a serialization. **Change either and both tests
  * pinning the shared fixture hex fail** — that is the point of them.
  */
-import type { AssetGenerator, DocinfoInputs } from "./types";
+import type { AssetGenerator, DiagramFile, DocinfoInputs } from "./types";
 
 export const RENDER_INPUT_SEPARATOR = "\n\u0000\n";
 
@@ -37,13 +38,33 @@ export function docinfoInputsFor(
   );
 }
 
+/** Those of the project's data files that a source reads: what the runtime is handed as `RenderOptions.files`. */
+export function fileInputsFor(
+  generator: Pick<AssetGenerator, "dataFiles">,
+  source: string,
+  files: readonly DiagramFile[],
+): DiagramFile[] {
+  const names = generator.dataFiles?.inputs(source) ?? [];
+  return files.filter((file) => names.includes(file.name));
+}
+
+/**
+ * `files` is the project's data files. One the source reads and the project
+ * lacks, or has only as an upload, is part of the input by its name alone.
+ */
 export function renderInputFor(
-  generator: Pick<AssetGenerator, "docinfoInputElements">,
+  generator: Pick<AssetGenerator, "docinfoInputElements" | "dataFiles">,
   source: string,
   docinfo: string,
+  files: readonly DiagramFile[] = [],
 ): string {
   const inputs = docinfoInputsFor(generator, docinfo);
-  return [source, ...generator.docinfoInputElements.map((element) => inputs[element])].join(RENDER_INPUT_SEPARATOR);
+  const names = generator.dataFiles?.inputs(source) ?? [];
+  return [
+    source,
+    ...generator.docinfoInputElements.map((element) => inputs[element]),
+    ...names.map((name) => `${name}\n${files.find((file) => file.name === name)?.text ?? ""}`),
+  ].join(RENDER_INPUT_SEPARATOR);
 }
 
 /** Lower-case hex sha256 of `text`, via Web Crypto (Node 20+ has it too). */

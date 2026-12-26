@@ -189,6 +189,64 @@ describe("GeneratedAssetPreview", () => {
     );
   });
 
+  describe("a diagram that reads a data file", () => {
+    const plot: Asset = { ...asset, source: '<diagram><read filename="iris.csv" name="iris"/></diagram>' };
+    const iris = { name: "iris.csv", text: "a\n1\n" };
+    const other = { name: "other.csv", text: "b\n1\n" };
+    const digestWith = (text: string) =>
+      sha256Hex(renderInputFor(generators.prefigure, plot.source!, "", [{ name: "iris.csv", text }]));
+
+    it("gives the engine that file, and renders and stores it again when the file changes", async () => {
+      const runtime = fakeRuntime("ready");
+      const onOutput = vi.fn();
+      const pane = (files: { name: string; text: string }[]) => (
+        <GeneratedAssetPreview asset={plot} docinfo="" files={files} runtime={runtime} onOutput={onOutput} debounceMs={0} />
+      );
+      const { rerender } = render(pane([iris, other]));
+      await waitFor(() => expect(onOutput).toHaveBeenCalledTimes(1));
+      expect(runtime.render).toHaveBeenCalledWith(plot.source, expect.objectContaining({ files: [iris] }));
+      expect(onOutput.mock.calls[0][1].previewInputDigest).toBe(await digestWith("a\n1\n"));
+
+      // One it does not read is nothing to it.
+      rerender(pane([iris, { ...other, text: "b\n2\n" }]));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(runtime.render).toHaveBeenCalledTimes(1);
+
+      rerender(pane([{ ...iris, text: "a\n2\n" }, other]));
+      await waitFor(() => expect(onOutput).toHaveBeenCalledTimes(2));
+      expect(onOutput.mock.calls[1][1].previewInputDigest).toBe(await digestWith("a\n2\n"));
+
+      // Changed back, it is stored again: the host has the other picture now.
+      rerender(pane([iris, other]));
+      await waitFor(() => expect(onOutput).toHaveBeenCalledTimes(3));
+      expect(onOutput.mock.calls[2][1].previewInputDigest).toBe(await digestWith("a\n1\n"));
+    });
+
+    it("says that a stored picture is of older data", async () => {
+      const stored = { ...plot, url: "/graph.svg", previewInputDigest: await digestWith("a\n1\n") };
+      const { rerender } = render(<GeneratedAssetPreview asset={stored} docinfo="" files={[iris]} runtime={undefined} />);
+      expect(await screen.findByText(/Up to date/)).toBeInTheDocument();
+      rerender(<GeneratedAssetPreview asset={stored} docinfo="" files={[{ ...iris, text: "" }]} runtime={undefined} />);
+      expect(await screen.findByText(/changed since this preview/)).toBeInTheDocument();
+    });
+
+    it("shows what the engine says about the data, until a render has nothing to say", async () => {
+      const runtime = fakeRuntime("ready");
+      const plain = runtime.render;
+      runtime.render = vi.fn(async (source, options) => ({
+        ...(await plain(source, options)),
+        notes: options?.files?.[0]?.text === "a\n\n" ? ["Line 2 is blank."] : undefined,
+      }));
+      const pane = (text: string) => (
+        <GeneratedAssetPreview asset={plot} docinfo="" files={[{ ...iris, text }]} runtime={runtime} debounceMs={0} />
+      );
+      const { rerender } = render(pane("a\n\n"));
+      expect(await screen.findByText("Line 2 is blank.")).toBeInTheDocument();
+      rerender(pane("a\n1\n"));
+      await waitFor(() => expect(screen.queryByTestId("generated-asset-notes")).toBeNull());
+    });
+  });
+
   it("gives a render each docinfo element its generator reads", async () => {
     const runtime = fakeRuntime("ready");
     const docinfo =

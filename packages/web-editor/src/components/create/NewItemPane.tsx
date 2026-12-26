@@ -75,7 +75,7 @@ const heading = (request: CreateRequest, interactive: boolean): string => {
           ? "Add missing image"
           : "New image";
     case "file":
-      return request.resolveRef ? "Add missing data file" : "New data file";
+      return request.resolveRef || request.missingName ? "Add missing data file" : "New data file";
     case "duplicate":
       return `Duplicate ${interactive ? "interactive" : KIND_NAMES[request.of.kind]}`;
   }
@@ -276,8 +276,23 @@ const NewItemPane = ({
             that doesn't exist yet. Add it here.
           </SettingsNote>
         )}
+        {creating.forAsset && (
+          <SettingsNote>
+            {creating.missingName ? (
+              <>
+                The image <code>{creating.forAsset}</code> reads a data file <code>{creating.missingName}</code> that
+                doesn't exist yet. Add it here.
+              </>
+            ) : (
+              <>
+                The image <code>{creating.forAsset}</code> will read this file. Its first line has to name its columns.
+              </>
+            )}
+          </SettingsNote>
+        )}
         <NewDataFileForm
           resolveRef={creating.resolveRef}
+          fileName={creating.missingName}
           canUpload={canUploadFiles}
           onCreate={onCreateDataFile}
           onCreated={(file) => onDataFileCreated(file, creating)}
