@@ -1,12 +1,12 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import clsx from "clsx";
 import type { OpenItem } from "../../store/editorStore";
-import { useEditorStore, useTakenRefs } from "../../store/hooks";
+import { useEditorStore, useTakenInteractiveRefs, useTakenRefs } from "../../store/hooks";
 import { sanitizeXmlId, slugifyTitle, uniqueRef } from "../../sectionUtils";
-import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
+import { ID_REQUIRED_MESSAGE, idTakenMessage, interactiveIdTakenMessage } from "../../idRules";
 import { copySource, copyTitle, projectXmlIds } from "../../duplicate";
 import { generatorFor } from "../../generators";
-import { isAuthoredInteractive } from "../../interactives";
+import { isAuthoredInteractive, isInteractive } from "../../interactives";
 import type { XmlIdRename } from "@pretextbook/import";
 import { FIELD_CONTROL_CLASSES, SettingsButton, SettingsField, SettingsNote } from "../settings/settingsUi";
 
@@ -60,7 +60,10 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
   const snippets = useEditorStore((s) => s.projectSnippets);
   const exercises = useEditorStore((s) => s.projectExercises);
   const assets = useEditorStore((s) => s.projectAssets);
-  const takenRefs = useTakenRefs();
+  const isInteractiveCopy = of.kind === "exercise" && isInteractive(exercises?.find((e) => e.ref === of.ref));
+  const anyTakenRefs = useTakenRefs();
+  const interactiveTakenRefs = useTakenInteractiveRefs();
+  const takenRefs = isInteractiveCopy ? interactiveTakenRefs : anyTakenRefs;
 
   const original = useMemo((): Original | null => {
     // A file is not duplicated on its own: it belongs to its interactive.
@@ -174,7 +177,7 @@ const DuplicateForm = ({ of, onDuplicate, onCancel, onBusyChange }: DuplicateFor
       return;
     }
     if (takenRefs.has(sanitizedRef)) {
-      setError(idTakenMessage(sanitizedRef));
+      setError((isInteractiveCopy ? interactiveIdTakenMessage : idTakenMessage)(sanitizedRef));
       return;
     }
     const trimmedTitle = title.trim();

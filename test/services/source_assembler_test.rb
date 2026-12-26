@@ -200,7 +200,28 @@ class SourceAssemblerTest < ActionDispatch::IntegrationTest
     @project.user.update!(common_docinfo: "<docinfo><directories data=\"data\" external=\"elsewhere\"/></docinfo>")
     @project.update!(use_common_docinfo: true)
 
-    assert_includes SourceAssembler.new(@project).call, '<directories data="data" external="../assets"/>'
+    # The archive ships no such data directory, and a declared one that is missing stops a build.
+    assert_includes SourceAssembler.new(@project).call, '<directories external="../assets"/>'
+  end
+
+  test "a data file is linked to by its title, and its folder declared as the data directory" do
+    skip_without_bundle
+    @project.files.create!(ref: "budget", title: "Budget & plan", path: "data/budget.csv", source: "a,b\n")
+    @project.root_division.update!(source: '<p>Get <plus:dataurl ref="budget"/>.</p>', source_format: "pretext")
+    assembler = SourceAssembler.new(@project.reload)
+
+    [ assembler.call, assembler.files.values.join ].each do |source|
+      assert_includes source, '<p>Get <dataurl source="data/budget.csv">Budget &amp; plan</dataurl>.</p>'
+      assert_includes source, '<directories external="../assets" data="../assets/data"/>'
+    end
+  end
+
+  test "a one-figure document declares no data directory, since its archive has none" do
+    skip_without_bundle
+    @project.files.create!(ref: "budget", path: "data/budget.csv", source: "a,b\n")
+    figure = @project.assets.create!(ref: "plot", kind: :authored_asset, title: "Plot", source_format: "asymptote", source: "draw((0,0));")
+
+    assert_includes SourceAssembler.single_image(@project, figure).call, '<directories external="../assets"/>'
   end
 
   test "the docinfo in effect is the one that lands in the document" do

@@ -17,7 +17,8 @@ module Content::AssetBehavior
     # identical grandfathering rule).
     # Never for a backup's assets: taking a backup re-attaches blobs the account
     # already holds, and must not fail -- or count -- against the cap.
-    validate :within_asset_quota, on: :create, if: -> { asset? && project.present? && !project.backup? }
+    # A project file counts as an asset does (Content::ASSET_QUOTA_KINDS).
+    validate :within_asset_quota, on: :create, if: -> { counted_as_asset? && project.present? && !project.backup? }
 
     # Content can hold any number of attachments (see Content::AttachedFiles),
     # but what uses them so far is a single image: a file asset's upload, or a
@@ -38,8 +39,8 @@ module Content::AssetBehavior
   # like Project#collaborator_limit follows the owner rather than the inviter.
   def within_asset_quota
     owner = project.user
-    if owner.present? && owner.assets.count >= owner.asset_quota
-      errors.add(:base, "Asset limit (#{owner.asset_quota}) reached for this account")
+    if owner.present? && owner.remaining_asset_quota.zero?
+      errors.add(:base, "Asset limit (#{owner.asset_quota}) reached for this account. Images and files both count toward it.")
     end
   end
 

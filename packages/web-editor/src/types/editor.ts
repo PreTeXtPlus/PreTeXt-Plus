@@ -324,11 +324,13 @@ export interface EditorDivisionContentChange extends EditorContentState {
 }
 
 /**
- * A file an interactive loads from the external directory: a script, a
- * stylesheet, a data file, a GeoGebra applet. It is named by its `path` there
+ * A file in the external directory, named by its `path` there. Either an
+ * interactive loads it — a script, a stylesheet, a GeoGebra applet
  * (`dots/main.js`), which is what the interactive's `source`, `css` or a
- * slate's `source` attribute says. By convention an interactive's own files
- * are in a folder named for it (`<ref>/<name>`); see `src/interactives/files.ts`.
+ * slate's `source` attribute says; by convention an interactive's own files are
+ * in a folder named for it (`<ref>/<name>`), see `src/interactives/files.ts` —
+ * or it is a data file, which the document uses (`data/budget.xlsx`), see
+ * `src/dataFiles.ts`.
  *
  * A text file keeps its text in `source` and is edited in the code editor,
  * like a snippet. Anything else is `binary`: uploaded to the host, which
@@ -339,10 +341,13 @@ export interface ProjectFile {
   id?: string;
   /**
    * The name the editor's own machinery knows the file by (its tab, its
-   * collaborative text). Nothing in the document uses it: a file is not
-   * placed. It never changes, where `path` may.
+   * collaborative text). An interactive's file is not placed, so nothing in
+   * the document uses its ref, which never changes, where `path` may. A data
+   * file's is the author's: `<plus:dataurl ref/>` names it.
    */
   ref: string;
+  /** A data file's name in lists, and the text of a link to it. Plain text. */
+  title?: string;
   /** Where the file is in the external directory, e.g. `dots/main.js`. */
   path: string;
   /** The file's text; empty for a binary file. */

@@ -494,6 +494,26 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "dots/draw.js", @project.files.find(file["id"]).path
   end
 
+  test "a data file is uploaded with a title and an ID, and served to download" do
+    bytes = file_fixture("test_image.png").binread # any bytes: nothing reads them
+    patch project_url(@project, format: :json), params: { schema_version: ProjectDoc::SCHEMA_VERSION, project: {
+      files_attributes: { "0" => { ref: "budget", title: "Budget", path: "data/budget.xlsx",
+                                   file: fixture_file_upload("test_image.png", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") } }
+    } }
+    assert_response :success
+
+    file = response.parsed_body["files"].find { |f| f["ref"] == "budget" }
+    assert_equal [ "Budget", "data/budget.xlsx", false ], file.values_at("title", "path", "text")
+
+    get project_file_project_path(@project, path: "data/budget.xlsx")
+    assert_equal bytes, response.body
+
+    patch project_url(@project), as: :json, params: { schema_version: ProjectDoc::SCHEMA_VERSION, project: {
+      files_attributes: [ { id: file["id"], ref: "costs", title: "Costs", path: "data/costs.xlsx" } ]
+    } }
+    assert_equal %w[ costs Costs data/costs.xlsx ], @project.files.find(file["id"]).values_at(:ref, :title, :path)
+  end
+
   test "content_file redirects to the asset's current file URL when signed in as the owner" do
     asset = contents(:image_one)
 
@@ -1564,6 +1584,43 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal %w[ a drawn ], project.assets.pluck(:ref).sort
     assert_includes project.root_division.source, '<plus:image ref="c"/>'
     assert_equal 2, response.parsed_body["skipped_assets"]
+  end
+
+  test "create_from_import keeps files ahead of uploaded images when there is not room for both" do
+    bytes = Base64.strict_encode64(file_fixture("test_image.png").binread)
+    @user.update!(admin: false)
+    filler = @user.projects.create!(title: "Filler")
+    (@user.remaining_asset_quota - 3).times do |i|
+      filler.files.create!(path: "filler/part-#{i}.js", source: "")
+    end
+
+    post create_from_import_projects_url,
+      params: {
+        project: {
+          title: "Crowded",
+          document_type: "article",
+          divisions_attributes: [
+            { ref: "document", source_format: "pretext", is_root: true, division_type: "article", source: "<p/>" }
+          ],
+          assets_attributes: [
+            { ref: "photo", kind: "file", title: "photo.png",
+              file: { filename: "photo.png", content_type: "image/png", data: bytes } },
+            { ref: "drawn", kind: "authored", title: "drawn", source_format: "tikz", source: "\\draw (0,0);" }
+          ],
+          files_attributes: [
+            { ref: "iris", title: "Iris", path: "data/iris.csv", source: "a,b\n" },
+            { path: "dots/main.js", source: "draw();" }
+          ]
+        }
+      },
+      as: :json
+
+    assert_response :created
+    project = Project.find_by!(title: "Crowded", user: @user)
+    assert_equal %w[ drawn ], project.assets.pluck(:ref)
+    assert_equal %w[ data/iris.csv dots/main.js ], project.files.pluck(:path).sort
+    assert_equal "Iris", project.files.find_by!(ref: "iris").title
+    assert_equal 1, response.parsed_body["skipped_assets"]
   end
 
   test "the import wizard is told how many assets the account has room for" do

@@ -67,6 +67,16 @@ export const SnippetsIcon = () => (
   </RailIcon>
 );
 
+/** A table: a header row over two columns of data. */
+export const DataFileIcon = () => (
+  <RailIcon>
+    <path d="M4 4.6C4 4.27 4.27 4 4.6 4H19.4C19.73 4 20 4.27 20 4.6V19.4C20 19.73 19.73 20 19.4 20H4.6C4.27 20 4 19.73 4 19.4V4.6Z" />
+    <path d="M4 9H20" />
+    <path d="M4 14.5H20" />
+    <path d="M12 9V20" />
+  </RailIcon>
+);
+
 /**
  * An exercise being worked: "x =" with a pencil where the answer goes, and
  * the line it has written below. The x is LaTeX's math-italic x (the outline

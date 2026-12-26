@@ -1,6 +1,7 @@
 import type { Asset, Exercise, ProjectFile, Snippet } from "../types/editor";
 import type { Division } from "../types/sections";
 import type { OpenItem } from "../store/editorStore";
+import { isDataFile } from "../dataFiles";
 
 /** The record the code editor is showing — {@link OpenItem}, resolved. */
 export type EditorTarget =
@@ -32,8 +33,9 @@ export function resolveEditorTarget(
     const exercise = exercises?.find((e) => e.ref === openItem.ref);
     if (exercise) return { kind: "exercise", exercise };
   } else if (openItem.kind === "file") {
-    // Only a text file has anything to open; an upload is listed, not edited.
-    const file = files?.find((f) => f.ref === openItem.ref && !f.binary);
+    // Only a text file has anything to edit. An interactive's upload is listed,
+    // not opened; a data file's is, since its drawer holds its embed code.
+    const file = files?.find((f) => f.ref === openItem.ref && (!f.binary || isDataFile(f)));
     if (file) return { kind: "file", file };
   } else if (openItem.kind === "asset") {
     const asset = assets?.find((a) => a.ref === openItem.ref);

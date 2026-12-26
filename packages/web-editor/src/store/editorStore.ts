@@ -26,6 +26,7 @@
  * they are stable while always calling the latest mode-routed callback.
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { isDataFile } from "../dataFiles";
 import type { Asset, Exercise, FeedbackSubmission, ProjectFile, Snippet, SourceFormat } from "../types/editor";
 import type { Division, DivisionType } from "../types/sections";
 import type { EditDraft } from "../components/toc/types";
@@ -325,6 +326,8 @@ export type CreateRequest =
   | { kind: "snippet"; resolveRef?: string }
   | { kind: "exercise"; resolveRef?: string; interactive?: boolean }
   | { kind: "asset"; resolveRef?: string; replaceRef?: string }
+  /** A data file; an interactive's files are made from its own drawer. */
+  | { kind: "file"; resolveRef?: string }
   | { kind: "duplicate"; of: OpenItem };
 
 /**
@@ -405,6 +408,8 @@ export interface EditorCallbacks {
   exerciseRefRemove?: (ref: string) => void;
   /** Remove a project file (optimistic pool drop + host persistence). */
   fileRemove?: (file: ProjectFile) => void;
+  /** Remove every `<plus:dataurl ref/>` placeholder for a data file from source. */
+  fileRefRemove?: (ref: string) => void;
   updateTitle: (title: string) => void;
   updateLanguage: (language: string) => void;
   feedbackSubmit?: (feedback: FeedbackSubmission) => void | Promise<void>;
@@ -758,9 +763,11 @@ export interface EditorStoreState {
   /** Optimistically remove the exercise matching `exercise` by ref from the pool. */
   removeExerciseFromPool: (exercise: Exercise) => void;
 
-  // Files (what interactives load; see `src/interactives/files.ts`)
+  // Files (what interactives load, and data files; see `src/interactives/files.ts` and `src/dataFiles.ts`)
   /** Remove a project file (pool + host persistence). */
   removeFile: (file: ProjectFile) => void;
+  /** Remove every `<plus:dataurl ref/>` placeholder for a data file. */
+  removeFileRefFromDocument: (ref: string) => void;
   /** Optimistically add an file to the pool (no-op if its ref is taken). */
   addFileToPool: (file: ProjectFile) => void;
   /** Optimistically replace the pool entry matching `file` by ref (adding it if absent). */
@@ -878,12 +885,14 @@ const noCreation = {
  * what there is to it, so they show unless closed. A division's, and an
  * authored image's — PreTeXt or a generator's source, which the author is
  * there to edit — stay out of the way unless asked for. (A newly created one
- * is opened with its drawer showing, by whoever created it.)
+ * is opened with its drawer showing, by whoever created it.) So does an
+ * interactive's file's; a data file's, like a snippet's, shows.
  */
 const drawerOpenByDefault = (
   item: OpenItem,
   projectAssets: readonly Asset[] | undefined,
   projectExercises?: readonly Exercise[],
+  projectFiles?: readonly ProjectFile[],
 ): boolean => {
   if (item.kind === "division") return false;
   // An interactive's body is what the author is there to edit, as an
@@ -891,8 +900,8 @@ const drawerOpenByDefault = (
   if (item.kind === "exercise") {
     return !isAuthoredInteractive(projectExercises?.find((e) => e.ref === item.ref));
   }
-  // A file is opened to be edited; its settings are a name and little else.
-  if (item.kind === "file") return false;
+  // An interactive's file is opened to be edited; its settings are a name and little else.
+  if (item.kind === "file") return isDataFile(projectFiles?.find((f) => f.ref === item.ref));
   if (item.kind !== "asset") return true;
   const asset = projectAssets?.find((a) => a.ref === item.ref);
   return asset ? !!asset.isFile : true;
@@ -913,7 +922,7 @@ const openItemState = (
     EditorStoreState,
     "openItem" | "openTabs" | "creating" | "isSettingsDrawerOpen" | "projectAssets"
   > &
-    Partial<Pick<EditorStoreState, "projectExercises">>,
+    Partial<Pick<EditorStoreState, "projectExercises" | "projectFiles">>,
   item: OpenItem,
   byAuthor = true,
 ): Partial<EditorStoreState> => {
@@ -928,7 +937,7 @@ const openItemState = (
     // The item itself, not its tab: `openItem` names what is open, nothing more.
     openItem: { kind: item.kind, ref: item.ref },
     openTabs,
-    isSettingsDrawerOpen: remembered ?? drawerOpenByDefault(item, s.projectAssets, s.projectExercises),
+    isSettingsDrawerOpen: remembered ?? drawerOpenByDefault(item, s.projectAssets, s.projectExercises, s.projectFiles),
     ...leaveCreation,
   };
 };
@@ -1405,6 +1414,7 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
         ...closeTabState(s, { kind: "exercise", ref: exercise.ref }, false),
       })),
     removeFile: (file) => bag.cbs.fileRemove?.(file),
+    removeFileRefFromDocument: (ref) => bag.cbs.fileRefRemove?.(ref),
     addFileToPool: (file) =>
       set((s) => {
         const base = s.projectFiles ?? [];

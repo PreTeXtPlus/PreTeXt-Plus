@@ -7,6 +7,7 @@ import {
   railsAssetToEditor,
   railsSnippetToEditor,
   railsExerciseToEditor,
+  railsFileToEditor,
 } from "./railsProjectMapping";
 import { buildHelpMenu } from "./helpEntries";
 import { TOOLS_ENTRIES } from "./toolsEntries";
@@ -29,6 +30,7 @@ import { TOOLS_ENTRIES } from "./toolsEntries";
  * @property {RailsAsset[]} [assets]
  * @property {RailsSnippet[]} [snippets]
  * @property {import("./railsProjectMapping").RailsExercise[]} [exercises]
+ * @property {import("./railsProjectMapping").RailsFile[]} [files]
  */
 
 // This host never saves anything, so unlike ./editor.jsx there's no working
@@ -54,6 +56,7 @@ function railsToReadOnlyState(json) {
     projectAssets: (json.assets ?? []).map(railsAssetToEditor),
     projectSnippets: (json.snippets ?? []).map(railsSnippetToEditor),
     projectExercises: (json.exercises ?? []).map(railsExerciseToEditor),
+    projectFiles: (json.files ?? []).map(railsFileToEditor),
     rootDivisionId: root ? (root.ref ?? "") : undefined,
   };
 }
@@ -120,6 +123,7 @@ function SharedSourceApp({ config }) {
       hideSnippets
       projectExercises={state.projectExercises}
       hideExercises
+      projectFiles={state.projectFiles}
       onContentChange={() => {}}
       topBar={{
         logo,

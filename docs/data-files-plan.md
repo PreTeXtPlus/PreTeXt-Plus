@@ -1,0 +1,188 @@
+# Data files
+
+Plan for letting an author use a data file in a document: a spreadsheet readers
+download, a csv a program reads, a dataset a PreFigure diagram plots. PreTeXt allows each
+to be a file beside the source or text typed into it, and this covers both.
+
+**Status:** Stage 1 (files, their panel, and download links) is built, 2026-12-26.
+Stages 2 and 3 are planned and not started.
+
+## The model
+
+A data file is a **project file kept in the folder `data/`**. There is no new kind of
+record. `project_file` already holds what an interactive loads, as text in `source` or as
+one upload, at a `path` in the external directory. A data file adds two things to that:
+
+- its `ref` is an ID the author chooses, because the document names it, and
+- it has a `title`.
+
+An interactive's file still has an opaque `file_…` ref and no title.
+
+**The author never chooses between "external" and "inline".** A text file (`csv`, `tsv`,
+`json`, `txt`, …) is kept as text and edited here; anything else is an upload. Where
+PreTeXt wants the text in the source, assembly puts it there. Where it wants a file, the
+archive ships one. Both come from the one record.
+
+A placeholder says what the document does with the file, as an exercise's does:
+
+| Use | Author writes | Assembly makes | Stage |
+| --- | --- | --- | --- |
+| Link readers download | `<plus:dataurl ref="budget"/>` | `<dataurl source="data/budget.xlsx">Budget</dataurl>` | 1 |
+| Data a program reads | `<plus:datafile ref="iris"/>`, and `add-files="iris"` on the program | `<datafile xml:id="iris" label="iris" filename="iris.csv"><pre>…</pre></datafile>` | 2 |
+| Data a diagram plots | `<read filename="iris.csv" name="iris"/>` in the PreFigure source | the same, with the file in the data directory | 3 |
+
+One file can be used all three ways. PreTeXt typed by hand (`<dataurl source="data/…">`)
+works too, since the file is where it says.
+
+### Why not snippets
+
+The panel is shared with snippets; the record is not. A snippet has no file name, which a
+program and a diagram both name the data by, and it cannot hold an upload, so a
+spreadsheet could not be one. A `raw` snippet inside a hand-written `<datafile><pre>` does
+work today and will keep working.
+
+### Why not part of the PreFigure image
+
+A dataset is often used more than once: plotted, read by a program, and offered for
+download. Kept inside an image it could be used by nothing else, and an image record holds
+one attachment, its stored picture. Instead, a PreFigure image's drawer will list the
+files its source reads and offer to add one (Stage 3), so the author does not have to
+leave the image to do it.
+
+## What core does (checked 2026-12-24, pretext `a856a96`)
+
+PreTeXt has **two** directories, both declared in docinfo:
+`<directories external="…" data="…"/>`. `@data` is new (2026-07-30).
+
+| Element | Reads from |
+| --- | --- |
+| `<dataurl source>` | external |
+| `<datafile>` with `<pre source>`, `<program database>` | external |
+| PreFigure `<read filename>`, TikZ | data |
+| Asymptote, Sage plots | neither |
+
+So the archive keeps one copy, `assets/data/iris.csv`, and declares the data directory
+*inside* the external one: `<directories external="../assets" data="../assets/data"/>`.
+Checked with a real `pretext build web` (CLI 2.60.0, prefig 0.8.1): the link, both forms
+of `<datafile>` and the diagram all found their file.
+
+- **A declared data directory that is missing is fatal** to a build. It is declared only
+  when the project has data files, and one already in the author's docinfo is replaced or
+  dropped, since no archive ships the directory it names.
+- **Everything in both directories is published.** A built website holds each data file
+  twice, at `external/data/` and `data/`. The form says that data files are published.
+- **PreFigure caches by the diagram's source alone.** With the csv changed from 3 rows to
+  5 and the cache kept, the figure still showed 3 points. Writing the file's digest into
+  the diagram as an XML comment fixed it. Stage 3 needs that.
+- **A PDF links to the website.** `<dataurl source>` becomes the publication file's base
+  URL followed by the path, so with no base URL set the link in a PDF goes nowhere.
+
+### Where the guide is out of date
+
+Worth reporting upstream; none of it changes this plan.
+
+- The docinfo section says the data directory is for "images and programs". Programs use
+  the external directory.
+- The section on managed directories does not mention the data directory.
+- PreFigure's `<read>` is not covered.
+- `add-files` is "(Server based code only)" in the section on programs, and recommended
+  for every program in the section on data files.
+- The data file section's pointer to `<dataurl>` links to itself (`topic-datafile`, where
+  `topic-dataurl` is meant).
+- In core, the deprecation check for `program/@datafile` tests `//datafile[@datafile]`,
+  so it never fires.
+
+## Decisions
+
+1. **2026-12-26: project files count toward the account's asset limit** (100 free, 200
+   student, none for a paid account). Every project file counts, an interactive's scripts
+   included, not only data files. This can be relaxed later. As with images, an account
+   already over its limit keeps what it has, and backups never count.
+2. **2026-12-26: data files are listed in the Snippets panel**, as a group of their own.
+   They will not be used often enough to earn an icon on the rail.
+3. **The folder is `data/`**, so a file's path is `data/<file name>` and its file name is
+   unique in the project. An interactive's files are in a folder named for its ref, so no
+   *new* interactive can have the ID `data`. One that already does keeps it. The editor
+   enforces this, not the server, which would otherwise refuse to copy or back up a
+   project holding such an interactive.
+4. **A text file that is not UTF-8, or is over 1 MB, is stored as an upload.** Reading it
+   as text would corrupt the first and be refused for the second. It can still be linked,
+   but not edited here, nor used by a program (Stage 2).
+
+## Stage 1: files, panel, download links
+
+**Records.** A data file's ref and title are saved, projected from the collaborative
+document, copied and backed up like its path. The asset limit counts it.
+
+**Panel.** The Snippets panel gains a "Data files" group with its own [+]. A row shows the
+title, file name and ID, and whether the document uses the file. A placeholder naming a
+file that does not exist is listed as missing, and opens the creation form.
+
+**Creating.** Upload a file, or start a text file by name. The title, ID and file name are
+suggested from the upload until edited.
+
+**The open file.** A text file opens in the code editor. An upload opens too, with a note
+in place of the editor, because its drawer is where its embed code is. The drawer has the
+title, ID, file name, embed code, Download and Delete.
+
+**The link.** `<plus:dataurl ref/>` works in all three formats, is renamed and removed with
+the file, and opens it on Ctrl/Cmd+click. Its text is the file's title, or its file name
+if it has none; `title="…"` on the placeholder says something else for that link.
+
+- A link belongs in a sentence, unlike everything else placed so far. Where only blocks
+  may go, assembly gives it a paragraph of its own.
+- Neither converter leaves a placeholder in a sentence. `@pretextbook/remark-pretext`
+  reads a directive only on a line of its own, and leaves `:dataurl{ref="budget"}` in a
+  sentence as text; `@pretextbook/latex-pretext` takes `\plus` for a block and ends the
+  paragraph there. Until they do, the editor carries these links around the conversion
+  itself.
+
+**Preview.** The renderer takes a link to `external/…` for a link to another division and
+disables it. The editor makes it a download again, of the file as it is in the editor.
+
+**Builds.** The assembler is given the project's files, and archives declare the data
+directory as above.
+
+## Stage 2: data for programs
+
+- `<plus:datafile ref/>` as in the table, for text files. Where the author wants the file
+  used but not shown, that is PreTeXt's own `@hide`, which passes through from the
+  placeholder like any attribute, as do `@rows` and `@cols`.
+- `parsePlacements` gains the tag: a `<datafile>` has an `xml:id`, so one placed twice
+  needs an `instance` name, as an image does.
+- The drawer of a data file offers this embed code beside the link's, with the
+  `add-files` a program needs.
+- An upload is refused here: PreTeXt can hold an image in a `<datafile>`, but not a
+  spreadsheet.
+- The preview already draws `<datafile><pre>` with its text inline (files of up to 50,000
+  rows were fine). It draws `<pre source>` empty, so the inline form is the one to emit.
+
+## Stage 3: data for diagrams
+
+- **Builds** need only the data directory, which Stage 1 declares, and the digest comment,
+  so that a changed file is not drawn from the cache.
+- **The preview** has no disk. PreFigure's browser build does not report the missing file;
+  it draws an empty plot. Two ways to give it the data:
+  - the editor rewrites `<read>` as the `<definition>` it amounts to before rendering,
+    which works with today's engine (checked, with filters and a histogram; 5,000 rows
+    took 233 ms), or
+  - PreFigure's browser build asks the page for a file's contents, as it already asks for
+    typeset labels. This is a small change to PreFigure itself. It is the better of the
+    two, because the engine then reads the csv by its own rules.
+- **The stored picture's digest** (`renderInput.ts` and `Content#render_input`) has to
+  include the files the source reads, or a changed csv leaves a stale picture that looks
+  current.
+- **The image's drawer** gets a "Data" section: the files its source reads, any that are
+  missing, and "Add data…", which creates or picks one and writes the `<read>`.
+- TikZ reads the data directory in core. Whether its browser engine can be given files has
+  not been checked. Asymptote and Sage plots are not given either directory by core.
+
+## Not done
+
+- Renaming a file does not rewrite a path typed by hand (`source="data/old.csv"`). A
+  placeholder names the ID, so it is unaffected.
+- Duplicating a data file.
+- Replacing an upload in place. Delete it, and create the new one under the same ID.
+- A table view of a csv.
+- `<program database="…">`: an upload in `data/` is where it would look, but nothing
+  helps an author write it.

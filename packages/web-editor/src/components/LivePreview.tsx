@@ -34,6 +34,8 @@ import { inlinePreviewRenderer, type PreviewRenderer } from "./previewRenderer";
 import type { PtxSourceMap, SourceMapEntry } from "@pretextbook/pretext-html";
 import { rewriteGeneratedImages, type GeneratedImageResolver } from "../generators/previewImages";
 import type { ProjectFile } from "../types/editor";
+import { downloadProjectFile } from "./downloadFile";
+import { linkProjectFiles, projectFileForClick } from "./previewFileLinks";
 import { guardPreviewPage } from "./previewGuard";
 import {
   deliverIframePages,
@@ -492,6 +494,10 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
     useEffect(() => {
       onSyncToSourceRef.current = onSyncToSource;
     }, [onSyncToSource]);
+    const projectFilesRef = useRef(projectFiles);
+    useEffect(() => {
+      projectFilesRef.current = projectFiles;
+    }, [projectFiles]);
 
     // Decided once: whether this engine can render in-page at all. A host that
     // provides no server handler gets the local path regardless, since there
@@ -674,10 +680,11 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       const rendered = markIframePages(images, previewPages, {
         baseUrl: typeof document === "undefined" ? undefined : document.baseURI,
       });
+      const linked = linkProjectFiles(rendered, projectFiles);
       const page =
         renderTarget === "slides"
-          ? applyRevealView(rendered, revealView, revealZoom)
-          : rendered;
+          ? applyRevealView(linked, revealView, revealZoom)
+          : linked;
       // Unconditionally, "off" included: the print bridge keeps its answer on
       // a window property, so a page delivered without one would inherit
       // whatever the previous delivery said.
@@ -685,7 +692,7 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       // Last, and on every page: this document shares the editor's origin, so
       // nothing in the source may get to run script in it (see previewGuard.ts).
       return guardPreviewPage(printed);
-    }, [previewHtml, previewPages, renderTarget, revealView, revealZoom, printoutId, generatedImageUrl]);
+    }, [previewHtml, previewPages, renderTarget, revealView, revealZoom, printoutId, generatedImageUrl, projectFiles]);
 
     // The interactives' pages as their iframes get them: `external/…` resolved
     // against the editor's page, as the main page's are, and generated images
@@ -779,6 +786,15 @@ const LivePreview = forwardRef<LivePreviewHandle, LivePreviewProps>(
       if (!doc) return;
       deliverPages();
       doc.addEventListener("click", (event) => {
+        // A link to a data file downloads it, as it does in the built page. The
+        // copy comes from the project here, so it has the author's latest edits.
+        const path = projectFileForClick(event.target);
+        const file = path && projectFilesRef.current?.find((f) => f.path === path);
+        if (file) {
+          event.preventDefault();
+          downloadProjectFile(file);
+          return;
+        }
         // A link to a division not on this page goes nowhere here (see
         // linkedDivisionForClick). Treat a click on one as "take me there":
         // syncing the editor to the division opens it, or moves the cursor

@@ -417,10 +417,12 @@ class ProjectDocProjection
     attributes
   end
 
-  # A file an interactive loads: where it is, and its text. An upload has no
-  # text here -- its bytes are with the host -- so only its path is projected.
+  # A project file: where it is, its title, and its text. An upload has no text
+  # here -- its bytes are with the host -- so only its fields are projected. An
+  # entry from before files had titles says nothing about one.
   def file_attributes(id, entry)
     attributes = { id: id, ref: entry["ref"].to_s, path: entry["path"].to_s }
+    attributes[:title] = entry["title"].to_s if entry.key?("title")
     attributes[:source] = source_of(entry) unless entry["binary"]
     attributes
   end
@@ -452,14 +454,6 @@ class ProjectDocProjection
     # Which kind of the pool it is. An entry from before interactives were a
     # kind says nothing, and its row keeps the kind it has.
     attributes[:kind] = entry["kind"] if Content::EXERCISE_POOL_KINDS.include?(entry["kind"])
-    attributes
-  end
-
-  # A file an interactive loads: where it is, and its text. An upload has no
-  # text here -- its bytes are with the host -- so only its path is projected.
-  def file_attributes(id, entry)
-    attributes = { id: id, ref: entry["ref"].to_s, path: entry["path"].to_s }
-    attributes[:source] = source_of(entry) unless entry["binary"]
     attributes
   end
 

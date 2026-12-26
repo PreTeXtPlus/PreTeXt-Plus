@@ -88,9 +88,9 @@ describe("withExternalDirectory", () => {
     );
   });
 
-  it("sets the attribute on an element already there, keeping its others", () => {
-    expect(withExternalDirectory('<docinfo><directories data="data"/></docinfo>', "../assets")).toBe(
-      '<docinfo><directories data="data" external="../assets"/></docinfo>',
+  it("sets the attribute on an element already there, dropping a data directory the archive has none of", () => {
+    expect(withExternalDirectory('<docinfo><directories data="data" xml:id="d"/></docinfo>', "../assets")).toBe(
+      '<docinfo><directories xml:id="d" external="../assets"/></docinfo>',
     );
     expect(withExternalDirectory('<docinfo><directories external="x"/></docinfo>', "../assets")).toBe(
       '<docinfo><directories external="../assets"/></docinfo>',

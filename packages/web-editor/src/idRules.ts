@@ -16,6 +16,13 @@ import type { Division } from "./types/sections";
  */
 export const RESERVED_REFS: ReadonlySet<string> = new Set(["pretext-plus"]);
 
+/**
+ * A ref no new interactive may take: its files are kept in a folder named for
+ * it, and this one holds the project's data files (`src/dataFiles.ts`). Any
+ * other record may have it, and an interactive that already does keeps it.
+ */
+export const DATA_FOLDER_REF = "data";
+
 export function projectRefs(pools: {
   divisions?: Division[] | null;
   projectAssets?: Asset[] | null;
@@ -40,3 +47,8 @@ export const idTakenMessage = (id: string) =>
   RESERVED_REFS.has(id)
     ? `"${id}" is reserved by PreTeXt.Plus. Choose a different ID.`
     : `"${id}" is already used in this project. Choose a different ID.`;
+/** {@link idTakenMessage}, for an interactive's ID (see {@link DATA_FOLDER_REF}). */
+export const interactiveIdTakenMessage = (id: string) =>
+  id === DATA_FOLDER_REF
+    ? `An interactive can't have the ID "${id}", because data files are kept in a folder with that name. Choose a different ID.`
+    : idTakenMessage(id);

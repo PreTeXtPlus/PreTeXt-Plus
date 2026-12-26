@@ -8,6 +8,8 @@ class User < ApplicationRecord
 
   has_many :projects, dependent: :destroy
   has_many :assets, through: :projects
+  # What the asset limit counts, which is more than the assets: see #asset_quota.
+  has_many :contents_counted_as_assets, -> { merge(Content.counted_as_assets) }, through: :projects, source: :contents
 
   # Projects this user collaborates on (owned by someone else). A collaboration
   # row with a user_id is accepted by definition -- pending invites have no
@@ -148,6 +150,7 @@ class User < ApplicationRecord
 
   # Total assets across every project the user owns -- a single pool for the
   # whole account, not per-project, since assets are the actual storage cost.
+  # Project files (an interactive's scripts, a data file) count as assets do.
   def asset_quota
     return Float::INFINITY if paid_subscriber? || admin
     student_benefits? ? STUDENT_ASSET_QUOTA : FREE_ASSET_QUOTA
@@ -158,7 +161,7 @@ class User < ApplicationRecord
   # over its limit (a lapsed subscription) simply has no room.
   def remaining_asset_quota
     return Float::INFINITY if asset_quota.infinite?
-    [ asset_quota - assets.count, 0 ].max
+    [ asset_quota - contents_counted_as_assets.count, 0 ].max
   end
 
   # How many builds this user may have actually running at once, across every project

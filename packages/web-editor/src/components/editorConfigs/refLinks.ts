@@ -1,6 +1,6 @@
 /**
  * Ctrl/Cmd+click on a `<plus:* ref="x"/>` placeholder opens the record it
- * names — a division, snippet, exercise or asset — in the code editor.
+ * names — a division, snippet, exercise, asset or data file — in the code editor.
  *
  * Each placeholder is a Monaco link whose URL is a `command:` URI naming a
  * command the editor registered for itself (see `useRefLinks.ts`), so the link
@@ -14,7 +14,7 @@
  * creates it) would stay missing. What the ref names is settled at click time.
  */
 
-import { parseDivisionRefSpans, parsePlacements } from "../../sectionUtils";
+import { parseDataLinks, parseDivisionRefSpans, parsePlacements } from "../../sectionUtils";
 import type { OpenItem } from "../../store/editorStore";
 import type { SourceFormat } from "../../types/editor";
 
@@ -44,6 +44,10 @@ export function findRefLinks(text: string, sourceFormat: SourceFormat): RefLink[
     // An exercise placed as a project, activity, … is named by its tag.
     const noun = kind === "exercise" ? tag : kind;
     links.push({ kind, ref, index, length, tooltip: `Open ${noun} "${ref}"` });
+    placed.add(index);
+  }
+  for (const { ref, index, length } of parseDataLinks(text, sourceFormat)) {
+    links.push({ kind: "file", ref, index, length, tooltip: `Open data file "${ref}"` });
     placed.add(index);
   }
   for (const { xmlId, type, generic, index, length } of parseDivisionRefSpans(text, sourceFormat)) {

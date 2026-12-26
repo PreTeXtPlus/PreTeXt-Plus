@@ -52,6 +52,9 @@ class UserTest < ActiveSupport::TestCase
     user.admin = false
     assert_equal 100 - user.assets.count, user.remaining_asset_quota
 
+    projects(:one).files.create!(path: "data/iris.csv", source: "a,b\n")
+    assert_equal 99 - user.assets.count, user.remaining_asset_quota, "files count too"
+
     user.define_singleton_method(:asset_quota) { 0 }
     assert_equal 0, user.remaining_asset_quota
 

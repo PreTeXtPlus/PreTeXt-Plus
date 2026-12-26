@@ -8,6 +8,7 @@ import {
   assembleFullProjectSource,
   assembleProjectFiles,
   DEFAULT_LANGUAGE,
+  isDataFile,
   placeImportedAssets,
   splitDivisionSource,
   withExternalDirectory,
@@ -17,6 +18,7 @@ import {
 /** @typedef {import("@pretextbook/web-editor").Division} Division */
 /** @typedef {import("@pretextbook/web-editor").Snippet} Snippet */
 /** @typedef {import("@pretextbook/web-editor").Exercise} Exercise */
+/** @typedef {import("@pretextbook/web-editor").ProjectFile} ProjectFile */
 
 /**
  * A division record as returned by the Rails `divisions` JSON array
@@ -400,16 +402,30 @@ export function toEditorExercise(rec) {
 }
 
 // Map one Rails file (`files/_file.json.jbuilder`: something an interactive
-// loads from the external directory) to the web-editor's ProjectFile shape. A
+// loads from the external directory, or a data file, which has a title) to the
+// web-editor's ProjectFile shape. A
 // text file carries its text; an upload only where the host serves it.
 /**
- * @param {{id: string, ref: string, path: string, text: boolean, source?: string, content_type?: string, url?: string}} f
+ * @typedef {Object} RailsFile
+ * @property {string} id
+ * @property {string} ref
+ * @property {string} [title]
+ * @property {string} path
+ * @property {boolean} [text]
+ * @property {string} [source]
+ * @property {string} [content_type]
+ * @property {string} [url]
+ */
+
+/**
+ * @param {RailsFile} f
  * @returns {import("@pretextbook/web-editor").ProjectFile}
  */
 export function railsFileToEditor(f) {
   return {
     id: String(f.id),
     ref: f.ref ?? "",
+    title: f.title ?? undefined,
     path: f.path ?? "",
     source: f.text ? (f.source ?? "") : "",
     binary: f.text ? undefined : true,
@@ -427,6 +443,7 @@ export function toEditorFile(rec) {
   return {
     id: rec.id,
     ref: rec.ref,
+    title: rec.title,
     path: rec.path,
     source: rec.source,
     binary: rec.binary,
@@ -466,6 +483,7 @@ export function toEditorFile(rec) {
  * @property {RailsAsset[]} [assets]
  * @property {RailsSnippet[]} [snippets]
  * @property {RailsExercise[]} [exercises]
+ * @property {RailsFile[]} [files]
  */
 
 /**
@@ -567,9 +585,16 @@ export function effectiveDocinfo(state) {
  * @param {Asset[]} projectAssets
  * @param {Snippet[]} projectSnippets
  * @param {Exercise[]} [projectExercises]
+ * @param {ProjectFile[]} [projectFiles]
  * @returns {string}
  */
-export function assembleFullPretextSource(state, projectAssets, projectSnippets, projectExercises = []) {
+export function assembleFullPretextSource(
+  state,
+  projectAssets,
+  projectSnippets,
+  projectExercises = [],
+  projectFiles = [],
+) {
   if (!state.rootDivisionId) return "";
   return assembleFullProjectSource(
     state.divisions,
@@ -579,6 +604,7 @@ export function assembleFullPretextSource(state, projectAssets, projectSnippets,
     state.language,
     projectSnippets.map(toEditorSnippet),
     projectExercises.map(toEditorExercise),
+    projectFiles.map(toEditorFile),
   );
 }
 
@@ -591,12 +617,21 @@ export const ARCHIVE_EXTERNAL_DIRECTORY = "../assets";
 // uploaded files. PreTeXt reads the external directory from the docinfo
 // (`directories/@external`, since 2026-07-30), not the publication file. Only
 // the server's assembly adds it; the editor's preview has no directory to name.
+//
+// Data files are in a folder of that directory, which is declared as the data
+// directory too: PreTeXt reads a `<dataurl>` from the one and a PreFigure
+// diagram's data from the other. Only when there are any, since a build stops at
+// a declared directory that is not there. See docs/data-files-plan.md.
 /**
  * @param {EditorState} state
  * @returns {string}
  */
 export function archiveDocinfo(state) {
-  return withExternalDirectory(effectiveDocinfo(state) ?? "", ARCHIVE_EXTERNAL_DIRECTORY);
+  return withExternalDirectory(
+    effectiveDocinfo(state) ?? "",
+    ARCHIVE_EXTERNAL_DIRECTORY,
+    state.projectFiles.some(isDataFile) ? `${ARCHIVE_EXTERNAL_DIRECTORY}/data` : undefined,
+  );
 }
 
 /**
@@ -620,6 +655,7 @@ export function assembleProjectJsonFiles(json) {
     state.language,
     state.projectSnippets.map(toEditorSnippet),
     state.projectExercises.map(toEditorExercise),
+    state.projectFiles.map(toEditorFile),
   );
 }
 
@@ -643,5 +679,6 @@ export function assembleProjectJson(json) {
     state.projectAssets,
     state.projectSnippets,
     state.projectExercises,
+    state.projectFiles,
   );
 }

@@ -1,19 +1,25 @@
-# What makes a Content a file (kind `project_file`): something an interactive loads from the external
-# directory -- a script, a stylesheet, a data file, a GeoGebra applet -- named
-# by its `path` there (`dots/main.js`), which is what the interactive's
-# `@source`, `@css` or a slate's `@source` says.
+# What makes a Content a file (kind `project_file`): something kept in the external
+# directory and named by its `path` there. Either an interactive loads it -- a
+# script, a stylesheet, a GeoGebra applet (`dots/main.js`, which is what the
+# interactive's `@source`, `@css` or a slate's `@source` says) -- or it is a data
+# file, which the document itself uses (`data/budget.xlsx`; see below).
 #
 # A text file keeps its text in `source` (as `raw`), so it is edited in the
 # code editor and synced like a snippet. Anything else is an uploaded
 # attachment. Which one a file is, is whether it has an attachment.
 #
-# A file is not placed, so nothing names it by `ref`; it has one because every
-# content does, and is given one if it arrives without.
+# An interactive's file is not placed, so nothing names it by `ref`; it has one
+# because every content does, and is given one if it arrives without.
+#
+# A data file is in the folder `data/`. Its `ref` is the author's, because
+# `<plus:dataurl ref/>` places it, and it has a `title`, the text of that link.
+# See docs/data-files-plan.md.
 #
 # By convention an interactive's own files live in a folder named for it
 # (`<interactive ref>/<name>`). Nothing here enforces that: a path is free, so
 # an interactive can load another's file and an imported project keeps the
-# paths it came with.
+# paths it came with. (The editor gives no new interactive the ref `data`, whose
+# folder is the data files'.)
 module Content::FileBehavior
   extend ActiveSupport::Concern
 

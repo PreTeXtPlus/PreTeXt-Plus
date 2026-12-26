@@ -162,7 +162,8 @@ seedDocFromState(records, {
   ],
   // What interactives load: a text file, which the projection writes whole, and
   // two uploads -- one the project has a row for, one it does not (an upload's
-  // row is made by the upload, never by a projection).
+  // row is made by the upload, never by a projection). Then a data file, which
+  // has a title.
   files: [
     {
       id: "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1",
@@ -183,6 +184,13 @@ seedDocFromState(records, {
       path: "projected-dots/unknown.ggb",
       source: "",
       binary: true,
+    },
+    {
+      id: "f5f5f5f5-f5f5-4f5f-8f5f-f5f5f5f5f5f5",
+      ref: "projected-iris",
+      title: "Projected Iris",
+      path: "data/iris.csv",
+      source: "a,b\n",
     },
   ],
   assets: [

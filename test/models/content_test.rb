@@ -377,6 +377,24 @@ class ContentTest < ActiveSupport::TestCase
     assert_not over.valid?
   end
 
+  test "project files count toward the asset limit, except in a backup" do
+    owner = users(:one)
+    project = Project.create!(user: owner, title: "Quota project")
+    kept = project.files.create!(path: "data/kept.csv", source: "a\n")
+    owner.remaining_asset_quota.times { |n| project.files.create!(path: "dots/part-#{n}.js", source: "") }
+
+    over = project.files.build(path: "data/over.csv", source: "a\n")
+    assert_not over.valid?
+    assert_match "Asset limit (100) reached", over.errors[:base].to_sentence
+    assert_not project.assets.build(ref: "over", kind: :authored_asset, title: "Over").valid?
+    assert kept.update(source: "a,b\n"), "what an account has can still be edited at the limit"
+
+    backup = project.full_dup(owner)
+    backup.assign_attributes(backup_of_id: project.id, backup_tier: :recent, backed_up_at: Time.current)
+    assert backup.save
+    assert backup.files.exists?(path: "data/kept.csv")
+  end
+
   test "asset quota is not enforced on existing rows (grandfathering)" do
     assert contents(:authored_one).valid?
   end

@@ -658,7 +658,7 @@ class ProjectsController < ApplicationController
         assets_attributes: [ [ :id, :ref, :kind, :file, :source, :short_description, :description, :title, :source_format, :preview_input_digest, :_destroy ] ],
         snippets_attributes: [ [ :id, :source, :source_format, :ref, :title, :_destroy ] ],
         exercises_attributes: [ [ :id, :kind, :source, :source_format, :ref, :title, { attrs: {} }, :_destroy ] ],
-        files_attributes: [ [ :id, :ref, :path, :source, :file, :_destroy ] ]
+        files_attributes: [ [ :id, :ref, :title, :path, :source, :file, :_destroy ] ]
       ]
       permitted << :document_type if action_name == "create"
       params.expect(project: permitted)
@@ -684,7 +684,7 @@ class ProjectsController < ApplicationController
                                { file: [ :filename, :content_type, :data ] } ] ],
         snippets_attributes: [ [ :ref, :source, :source_format, :title ] ],
         exercises_attributes: [ [ :ref, :kind, :source, :source_format, :title, { attrs: {} } ] ],
-        files_attributes: [ [ :ref, :path, :source ] ]
+        files_attributes: [ [ :ref, :title, :path, :source ] ]
       ]).to_h.deep_symbolize_keys
 
       if attrs[:assets_attributes].present?
@@ -693,16 +693,24 @@ class ProjectsController < ApplicationController
       attrs
     end
 
-    # Drop the assets an import has no room for, and say how many. From the end:
-    # the wizard lists the pictures it lifted out of the source first, and those
-    # exist nowhere else, while a file can be uploaded again.
+    # Drop what an import has no room for, and say how many. The pictures the
+    # wizard lifted out of the source are kept first, since they exist nowhere
+    # else; then the project's files, which interactives do not run without; then
+    # as many image files as fit, which can be uploaded again.
     def trim_import_assets!(attrs)
-      assets = attrs[:assets_attributes]
+      assets = attrs[:assets_attributes] || []
+      files = attrs[:files_attributes] || []
       room = current_user.remaining_asset_quota
-      return 0 if assets.blank? || assets.size <= room
+      excess = assets.size + files.size - room
+      return 0 unless excess.positive?
 
-      attrs[:assets_attributes] = assets.first(room.to_i)
-      assets.size - room.to_i
+      images, drawn = assets.partition { |asset| asset[:file].present? }
+      drawn = drawn.first(room)
+      files = files.first(room - drawn.size)
+      images = images.first(room - drawn.size - files.size)
+      attrs[:assets_attributes] = drawn + images
+      attrs[:files_attributes] = files
+      excess
     end
 
     # Swap an imported asset's base64 `file` object for something ActiveStorage

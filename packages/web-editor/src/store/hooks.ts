@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { useStore } from "zustand";
 import type { EditorStoreInstance, EditorStoreState } from "./editorStore";
-import { projectRefs } from "../idRules";
+import { DATA_FOLDER_REF, projectRefs } from "../idRules";
 
 export const EditorStoreContext = createContext<EditorStoreInstance | null>(null);
 
@@ -51,4 +51,10 @@ export function useTakenRefs(): ReadonlySet<string> {
       }),
     [divisions, assets, snippets, exercises, files],
   );
+}
+
+/** {@link useTakenRefs}, for a new or renamed interactive, which has one ref fewer to choose from. */
+export function useTakenInteractiveRefs(): ReadonlySet<string> {
+  const taken = useTakenRefs();
+  return useMemo(() => new Set([...taken, DATA_FOLDER_REF]), [taken]);
 }

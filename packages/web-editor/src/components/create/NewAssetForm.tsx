@@ -7,6 +7,7 @@ import { useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import { DialogFileInput } from "../Dialog";
 import { DialogTabs } from "../DialogTabs";
+import { titleFromFilename } from "./titleFromFilename";
 import {
   FIELD_CONTROL_CLASSES,
   SettingsButton,
@@ -67,15 +68,6 @@ function localAssetId(prefix: string): string {
  */
 function namePastedImageFile(file: File): File {
   return new File([file], `pasted-image-${Date.now()}`, { type: file.type });
-}
-
-/** A readable title from a filename: `stop-sign_v2.png` is "Stop sign v2". */
-function titleFromFilename(name: string): string {
-  const words = name
-    .replace(/\.[^.]+$/, "")
-    .replace(/[-_]+/g, " ")
-    .trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** {@link titleFromFilename} for a URL's last path segment; `""` if it has none. */

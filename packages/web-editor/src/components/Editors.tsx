@@ -35,11 +35,13 @@ import DocinfoEditor from "./DocinfoEditor";
 import FullSourceModal from "./FullSourceModal";
 import { DialogHostContext } from "./dialogHost";
 import NewItemPane from "./create/NewItemPane";
+import type { NewDataFile } from "./create/NewDataFileForm";
 import type { DuplicateFields } from "./create/DuplicateForm";
 import { NO_DUPLICATE_SUPPORT, copyInteractive, type DuplicateSupport } from "../duplicate";
 import EditorTargetBar from "./EditorTargetBar";
 import EditorTabs, { type EditorTab } from "./EditorTabs";
 import AssetPreview from "./AssetPreview";
+import UploadedDataFile from "./UploadedDataFile";
 import GeneratedAssetPreview, {
   type GeneratedAssetOutput,
   type GeneratedAssetPreviewHandle,
@@ -102,8 +104,10 @@ import {
   removeAssetRef,
   renameSnippetRef,
   renameExerciseRef,
+  renameDataLinkRef,
   removeSnippetRef,
   removeExerciseRef,
+  removeDataLinkRef,
   normalizeDivisionsOnLoad,
   isRootDivisionType,
   findDivisionParent,
@@ -133,6 +137,7 @@ import {
   uniqueFilePath,
   type InteractiveTemplateFile,
 } from "../interactives";
+import { dataFilePath, dataLinkSources, isDataFile } from "../dataFiles";
 import { newRecordId } from "../recordId";
 import { normalizeLineEndings } from "../lineEndings";
 import { projectRefs } from "../idRules";
@@ -562,24 +567,25 @@ export interface editorProps {
   hideExercises?: boolean;
 
   /**
-   * The files the project's interactives load (see {@link ProjectFile}).
-   * Without the hooks below an interactive can be written but has no files.
+   * The project's files: what its interactives load, and its data files (see
+   * {@link ProjectFile}). Without the hooks below an interactive can be written
+   * but has no files, and data files are listed but none can be added.
    */
   projectFiles?: ProjectFile[];
   /**
    * Called to create a text file — from a template, or one the author names —
-   * with the `ref`, `path` and text it is to have. The host persists it and
+   * with the `ref`, `path` and text it is to have, and a data file's `title`. The host persists it and
    * returns the created record (with its `id`).
    */
   onCreateFile?: (file: ProjectFile) => Promise<ProjectFile>;
   /**
    * Called to store an uploaded file that is not text (a GeoGebra applet, an
-   * image) at `path`, under `ref`. The host returns the record, `binary`, with
-   * the `url` it serves the bytes at.
+   * image, a spreadsheet) at `path`, under `ref`, with a data file's `title`.
+   * The host returns the record, `binary`, with the `url` it serves the bytes at.
    */
-  onFileUpload?: (file: File, path: string, ref: string) => Promise<ProjectFile>;
+  onFileUpload?: (file: File, path: string, ref: string, title?: string) => Promise<ProjectFile>;
   /**
-   * Called when a file's `path` changes. (A text file's text arrives through
+   * Called when a file's `path` changes, or a data file's `ref` or `title`. (A text file's text arrives through
    * `onContentChange`, like a snippet's source.) Identified by `id`.
    */
   onFileUpdate?: (file: ProjectFile) => Promise<void> | void;
@@ -699,6 +705,20 @@ type RecordOf<K extends RecordKind> = K extends "snippet"
     : K extends "file"
       ? ProjectFile
       : Asset;
+
+/** A file that could not be added to an interactive, and what the host said. */
+interface FileFailure {
+  name: string;
+  err: unknown;
+}
+
+/** Tell the author which files an interactive was made without; nothing if it has them all. */
+const reportFileFailures = (done: string, failures: readonly FileFailure[]) => {
+  if (failures.length === 0) return;
+  const names = failures.map((f) => f.name).join(", ");
+  const { err } = failures[0];
+  window.alert(`${done}, but without ${names}. ${err instanceof Error ? err.message : ""}`.trim());
+};
 
 /** The store, doc and host operations `Editors` applies to one kind of record. */
 interface RecordOps<T extends Snippet | Exercise | Asset | ProjectFile> {
@@ -870,7 +890,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const updateExerciseInPool = useEditorStore((s) => s.updateExerciseInPool);
   const renameExerciseInPool = useEditorStore((s) => s.renameExerciseInPool);
   const removeExerciseFromPool = useEditorStore((s) => s.removeExerciseFromPool);
-  // And for the files interactives load.
+  // And for the project's files.
   const projectFiles = useEditorStore((s) => s.projectFiles);
   const addFileToPool = useEditorStore((s) => s.addFileToPool);
   const updateFileInPool = useEditorStore((s) => s.updateFileInPool);
@@ -1850,17 +1870,24 @@ const EditorsInner = (props: EditorsInnerProps) => {
 
   /**
    * Make a file at `path`: a text file from `content` when it is a string, an
-   * upload otherwise. Throws what the host throws, for the form that asked.
+   * upload otherwise. Throws what the host throws, for the form that asked. A
+   * data file has the ref and title its author gave it.
    */
-  const createFile = async (path: string, content: string | File): Promise<ProjectFile> => {
-    const ref = newFileRef(projectRefs(storeApi.getState()));
+  const createFile = async (
+    path: string,
+    content: string | File,
+    named?: { ref: string; title: string },
+  ): Promise<ProjectFile> => {
+    const ref = named?.ref ?? newFileRef(projectRefs(storeApi.getState()));
     let created: ProjectFile;
     if (typeof content === "string") {
-      const draft: ProjectFile = { id: newRecordId(), ref, path, source: content };
+      const draft: ProjectFile = {
+        id: newRecordId(), ref, path, source: content, ...(named && { title: named.title }),
+      };
       created = props.onCreateFile ? await props.onCreateFile(draft) : draft;
     } else {
       if (!props.onFileUpload) throw new Error("Uploading files is not supported here.");
-      created = await props.onFileUpload(content, path, ref);
+      created = await props.onFileUpload(content, path, ref, named?.title);
     }
     handleFileAdded(created);
     return created;
@@ -1941,6 +1968,49 @@ const EditorsInner = (props: EditorsInnerProps) => {
     }
   };
 
+  // ── Data files (see `src/dataFiles.ts`) ───────────────────────────────────
+  /**
+   * Rewrite every link to a data file, wherever one may be written: in a
+   * division, a snippet or an exercise. Starts from what the author has
+   * typed, as every rewrite of a source must (see `settledDivisions`).
+   */
+  const rewriteDataLinks = (rewrite: (source: string, sourceFormat: SourceFormat) => string) => {
+    settledDivisions();
+    const state = storeApi.getState();
+    const sources = dataLinkSources({
+      divisions: state.divisions,
+      snippets: state.projectSnippets,
+      exercises: state.projectExercises,
+    });
+    for (const { kind, ref, source, sourceFormat } of sources) {
+      const next = rewrite(source, sourceFormat);
+      if (next === source) continue;
+      if (kind === "division") emitContentChange(ref, next, sourceFormat);
+      else applyRecordSourceChange(kind, ref, next);
+    }
+  };
+  const renameDataLinksEverywhere = (oldRef: string, newRef: string) => {
+    if (oldRef !== newRef) rewriteDataLinks((source) => renameDataLinkRef(source, oldRef, newRef));
+  };
+  const removeDataLinksEverywhere = (ref: string) =>
+    rewriteDataLinks((source) => removeDataLinkRef(source, ref));
+
+  const createDataFile = ({ ref, title, name, content }: NewDataFile) =>
+    createFile(dataFilePath(name), content, { ref, title });
+
+  /** Save a data file's title, ID or path. Its text may have been typed since the drawer was drawn. */
+  const saveDataFile = async (file: ProjectFile, prevRef: string) => {
+    settledDivisions();
+    const current = storeApi.getState().projectFiles?.find((f) => f.ref === prevRef);
+    await saveRecord("file", { ...file, source: current?.source ?? file.source }, prevRef);
+  };
+
+  const removeDataFile = (file: ProjectFile) =>
+    collabTransact(() => {
+      removeDataLinksEverywhere(file.ref);
+      handleFileRemove(file);
+    });
+
   /** {@link renameSnippetRefEverywhere}, for `<plus:exercise ref/>` placeholders. */
   const renameExerciseRefEverywhere = (oldRef: string, newRef: string) => {
     if (oldRef === newRef) return;
@@ -2005,17 +2075,29 @@ const EditorsInner = (props: EditorsInnerProps) => {
   /**
    * An interactive was created from a template: make the files the template
    * starts it with, in its folder. The record already names them in its
-   * attributes, so nothing else changes. A file that cannot be made is
-   * reported and the rest still are: the interactive exists either way.
+   * attributes, so nothing else changes. A file that cannot be made (the
+   * account may have no room for it) is reported and the rest still are: the
+   * interactive exists either way.
    */
   const createInteractiveFiles = async (exercise: Exercise, files: InteractiveTemplateFile[]) => {
+    const failures: FileFailure[] = [];
     for (const file of files) {
       try {
         await createFile(`${interactiveFolder(exercise.ref)}${file.name}`, file.source);
       } catch (err) {
         console.error(`Could not create ${file.name} for interactive ${exercise.ref}`, err);
+        failures.push({ name: file.name, err });
       }
     }
+    reportFileFailures("The interactive was created", failures);
+  };
+
+  const handleDataFileCreated = (file: ProjectFile, request: CreateRequest & { kind: "file" }) => {
+    if (!isCurrentRequest(request)) return;
+    if (request.resolveRef) renameDataLinksEverywhere(request.resolveRef, file.ref);
+    openFile(file.ref);
+    // Its embed code is what the author needs next.
+    setSettingsDrawerOpen(true);
   };
 
   const handleAssetCreated = async (
@@ -2143,6 +2225,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       // Its files are made before it is opened, so its preview finds them. A
       // file that cannot be copied is reported and the rest still are, as when
       // an interactive is made from a template: the copy exists either way.
+      const failures: FileFailure[] = [];
       for (const file of interactive?.files ?? []) {
         try {
           if (file.source !== undefined) {
@@ -2154,8 +2237,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
           }
         } catch (err) {
           console.error(`Could not copy ${file.original.path} to ${file.path}`, err);
+          failures.push({ name: fileName(file.path), err });
         }
       }
+      reportFileFailures("The copy was made", failures);
       handleExerciseAdded(created);
       if (isCurrentRequest(request)) {
         openExercise(created.ref);
@@ -2233,8 +2318,8 @@ const EditorsInner = (props: EditorsInnerProps) => {
       pool: () => storeApi.getState().projectFiles,
       update: updateFileInPool,
       rename: renameFileInPool,
-      // A file is not placed: no placeholder names it.
-      renameRefs: () => {},
+      // Only a data file is named in the document, and only it is ever renamed.
+      renameRefs: renameDataLinksEverywhere,
       persist: props.onFileUpdate,
       mirror: (file, prevRef) => bridge?.localFileUpdate(file, prevRef),
     },
@@ -2363,6 +2448,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       exerciseRemove: handleExerciseRemove,
       exerciseRefRemove: removeExerciseRefEverywhere,
       fileRemove: (file) => void removeFile(file),
+      fileRefRemove: removeDataLinksEverywhere,
       insertContentAtCursor: (content) =>
         codeEditorRef.current?.insertAtCursor(content),
       flushPendingEdit: () => codeEditorRef.current?.flushPendingChange(),
@@ -2605,6 +2691,14 @@ const EditorsInner = (props: EditorsInnerProps) => {
   // store's authoritative buffer.
   const effectiveDocinfo = useCommonDocinfo ? commonDocinfo : docinfo;
 
+  // The files a link may name. All assembly reads of one is its ref, title and
+  // path, so this keeps its identity while a file's text is typed: otherwise
+  // every keystroke in one would assemble the whole project again.
+  const linkedFilesKey = JSON.stringify(
+    (projectFiles ?? []).filter(isDataFile).map(({ ref, title, path }) => ({ ref, title, path, source: "" })),
+  );
+  const linkedFiles = useMemo(() => JSON.parse(linkedFilesKey) as ProjectFile[], [linkedFilesKey]);
+
   // The full assembled PreTeXt source for the whole project — every division
   // resolved and `<plus:* ref="..."/>` placeholder expanded, wrapped in the
   // outer `<pretext>`/`<docinfo>` shell. Computed only while the modal is open
@@ -2621,6 +2715,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         language,
         projectSnippets ?? [],
         projectExercises ?? [],
+        linkedFiles,
       );
     } catch (error) {
       return `<!-- Unable to assemble document source: ${
@@ -2635,6 +2730,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
     projectAssets,
     projectSnippets,
     projectExercises,
+    linkedFiles,
     language,
   ]);
 
@@ -2659,9 +2755,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
             projectAssets,
             projectSnippets,
             projectExercises,
+            linkedFiles,
           )
         : undefined,
-    [activeDivision, divisions, projectAssets, projectSnippets, projectExercises],
+    [activeDivision, divisions, projectAssets, projectSnippets, projectExercises, linkedFiles],
   );
 
   // The root division's own tag wins over `props.projectType`: the source is
@@ -2738,6 +2835,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         language,
         projectSnippets ?? [],
         projectExercises ?? [],
+        linkedFiles,
       );
     } catch {
       // A malformed sibling division must not take the preview down with it;
@@ -2754,6 +2852,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
     projectAssets,
     projectSnippets,
     projectExercises,
+    linkedFiles,
     language,
   ]);
 
@@ -2804,6 +2903,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       ...(projectSnippets ?? []).map((sn): [string, string] => [sn.ref, "a snippet"]),
       ...(projectExercises ?? []).map((ex): [string, string] => [ex.ref, "an exercise"]),
       ...(projectAssets ?? []).flatMap((a): [string, string][] => (a.ref ? [[a.ref, "an asset"]] : [])),
+      ...linkedFiles.map((f): [string, string] => [f.ref, "a data file"]),
     ]);
     return {
       sourceFormat: editorTarget.division.sourceFormat,
@@ -2811,7 +2911,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       otherRefs,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editorTarget?.kind, editorTarget?.kind === "division" ? editorTarget.division.sourceFormat : null, divisions, projectSnippets, projectExercises, projectAssets]);
+  }, [editorTarget?.kind, editorTarget?.kind === "division" ? editorTarget.division.sourceFormat : null, divisions, projectSnippets, projectExercises, projectAssets, linkedFiles]);
   const interactiveCheck = useMemo(
     (): InteractiveCheckInput => ({ hasStaticOutput: props.hasStaticOutput === true }),
     [props.hasStaticOutput],
@@ -2860,6 +2960,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
             effectiveDocinfo,
             language,
             projectExercises ?? [],
+            linkedFiles,
           )
         : undefined,
     [
@@ -2869,6 +2970,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       projectSnippets,
       projectAssets,
       projectExercises,
+      linkedFiles,
       effectiveDocinfo,
       language,
     ],
@@ -2887,6 +2989,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
   // One of its files previews as the interactive does: that is what the file
   // is for, and the preview is where an edit to it shows.
   const activeFile = editorTarget?.kind === "file" ? editorTarget.file : null;
+  const activeDataFile = isDataFile(activeFile) ? activeFile : null;
+  // An upload has no text to edit: the pane says what it is instead.
+  const uploadedDataFile = activeDataFile?.binary ? activeDataFile : null;
   const activeFileOwnerRef = activeFile ? fileOwnerRef(activeFile.path) : undefined;
   const activeFileOwner =
     (activeFileOwnerRef !== undefined &&
@@ -2903,6 +3008,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
               snippets: projectSnippets ?? [],
               assets: projectAssets ?? [],
               exercises: projectExercises ?? [],
+              files: linkedFiles,
             },
             effectiveDocinfo,
             language,
@@ -2916,6 +3022,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       projectSnippets,
       projectAssets,
       projectExercises,
+      linkedFiles,
       effectiveDocinfo,
       language,
     ],
@@ -3104,7 +3211,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         ? { kind: "asset" as const, ref: editorTarget.asset.ref ?? "" }
         : editorTarget?.kind === "exercise" && isAuthoredInteractive(editorTarget.exercise)
           ? { kind: "exercise" as const, ref: editorTarget.exercise.ref }
-          : editorTarget?.kind === "file"
+          : editorTarget?.kind === "file" && !editorTarget.file.binary
             ? { kind: "file" as const, ref: editorTarget.file.ref }
             : null;
   const activeCollabText = !bridge || !editorTarget
@@ -3122,8 +3229,8 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const handleEditorChange = (content: string | undefined) => {
     // An exercise is edited in the designer; the code editor, hidden behind
     // it, has nothing of the exercise's to deliver. (An interactive's body
-    // is an `openRecord`, typed here.)
-    if (editorTarget?.kind === "exercise" && !openRecord) return;
+    // is an `openRecord`, typed here.) Nor has an uploaded data file any text.
+    if ((editorTarget?.kind === "exercise" || editorTarget?.kind === "file") && !openRecord) return;
     if (openRecord) applyRecordSourceChange(openRecord.kind, openRecord.ref, content);
     else handleDivisionContentChange(content);
   };
@@ -3157,6 +3264,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
     props.projectExercises !== undefined && editorFormat === "pretext"
       ? () => startCreate({ kind: "exercise", interactive: true })
       : undefined;
+  const canCreateDataFiles =
+    !props.readOnly && props.projectFiles !== undefined && props.onCreateFile !== undefined;
+  const onOpenDataFiles = canCreateDataFiles ? () => startCreate({ kind: "file" }) : undefined;
   const onShowFullSource = () => openModal("isFullSourceOpen");
 
   // ── Code editor ──────────────────────────────────────────────────────────
@@ -3249,6 +3359,9 @@ const EditorsInner = (props: EditorsInnerProps) => {
           onExerciseCreated={handleExerciseCreated}
           onInteractiveFiles={createInteractiveFiles}
           onAssetCreated={(asset, request) => void handleAssetCreated(asset, request)}
+          onCreateDataFile={createDataFile}
+          canUploadFiles={!!props.onFileUpload}
+          onDataFileCreated={handleDataFileCreated}
           onDuplicate={handleDuplicate}
         />
       )}
@@ -3273,8 +3386,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
                   canUpload: !!props.onFileUpload,
                 }
           }
+          dataFileActions={props.readOnly ? undefined : { save: saveDataFile, remove: removeDataFile }}
           canReplaceAsset={canReplaceAsset}
         />
+        {uploadedDataFile && <UploadedDataFile file={uploadedDataFile} />}
         {/* An exercise is edited in the designer, not as text — or, for a
             Doenet activity, in Doenet's own editor. The code editor stays
             mounted (hidden) beneath it, as under a creation form, so
@@ -3298,7 +3413,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
               readOnly={props.readOnly}
             />
           ))}
-        <div className={clsx("flex flex-col flex-1 min-h-0 relative", activeExercise && !isAuthoredInteractiveOpen && "hidden")}>
+        <div className={clsx("flex flex-col flex-1 min-h-0 relative", ((activeExercise && !isAuthoredInteractiveOpen) || uploadedDataFile) && "hidden")}>
           {codeEditor}
         </div>
       </div>
@@ -3325,6 +3440,12 @@ const EditorsInner = (props: EditorsInnerProps) => {
   } else if (showLivePreview && editorTarget?.kind === "asset") {
     // A stored image needs no renderer, so this doesn't wait on `canPreview`.
     preview = <AssetPreview asset={editorTarget.asset} />;
+  } else if (showLivePreview && activeDataFile && !activeFileOwner) {
+    preview = (
+      <p className="m-0 p-4 text-sm text-slate-500" data-testid="data-file-preview">
+        A data file has no preview of its own. Open the text that uses it to see it there.
+      </p>
+    );
   } else if (showLivePreview && canPreview) {
     // A snippet renders as a standalone document, so there is no surrounding
     // project to number it against and no division for either sync direction
@@ -3420,6 +3541,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       canCreateAssets={props.projectAssets !== undefined}
       hideSnippets={props.hideSnippets}
       canCreateSnippets={props.projectSnippets !== undefined}
+      canCreateDataFiles={canCreateDataFiles}
       hideExercises={props.hideExercises || props.projectExercises === undefined}
       canCreateExercises={props.projectExercises !== undefined}
       onJumpToMatch={handleJumpToMatch}
@@ -3558,6 +3680,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         onOpenSnippets={onOpenSnippets}
         onOpenExercises={onOpenExercises}
         onOpenInteractives={onOpenInteractives}
+        onOpenDataFiles={onOpenDataFiles}
         onShowFullSource={onShowFullSource}
         onOpenFindInProject={handleOpenFindPanel}
         hideAssets={props.hideAssets}

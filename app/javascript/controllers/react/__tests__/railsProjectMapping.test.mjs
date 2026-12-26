@@ -9,10 +9,13 @@ import {
   railsToEditorState,
   effectiveDocinfo,
   assembleProjectJson,
+  assembleProjectJsonFiles,
   editorDivisionToRails,
   splitImportedDivisions,
   railsSnippetToEditor,
   toEditorSnippet,
+  railsFileToEditor,
+  toEditorFile,
 } from "../railsProjectMapping.js";
 
 /**
@@ -241,6 +244,37 @@ describe("assembleProjectJson", () => {
   // project in this state, and SourceAssembler passes it through as a success.
   it("assembles a project with no root division to nothing", () => {
     expect(assembleProjectJson(project({ divisions: [] }))).toBe("");
+  });
+});
+
+describe("data files", () => {
+  const budget = {
+    id: "f1", ref: "budget", title: "Budget", path: "data/budget.xlsx", text: false, url: "/projects/x/external/data/budget.xlsx",
+  };
+  const script = { id: "f2", ref: "file_a", title: null, path: "dots/main.js", text: true, source: "draw();" };
+  const linking = project({ docinfo: '<docinfo><directories data="mine"/></docinfo>' });
+  linking.divisions[1] = { ...linking.divisions[1], source: '<p>Get <plus:dataurl ref="budget"/>.</p>' };
+
+  it("carry their title both ways", () => {
+    expect(railsFileToEditor(budget)).toMatchObject({ ref: "budget", title: "Budget", binary: true });
+    expect(toEditorFile(railsFileToEditor(budget))).toEqual(railsFileToEditor(budget));
+    expect(railsFileToEditor(script).title).toBeUndefined();
+  });
+
+  it("are linked to where the archive puts them, in a declared data directory", () => {
+    const xml = assembleProjectJson({ ...linking, files: [budget, script] });
+    expect(xml).toContain('<p>Get <dataurl source="data/budget.xlsx">Budget</dataurl>.</p>');
+    expect(xml).toContain('<directories data="../assets/data" external="../assets"/>');
+
+    const files = assembleProjectJsonFiles({ ...linking, files: [budget, script] });
+    expect(files.find((f) => f.path === "ch1.ptx").content).toContain('<dataurl source="data/budget.xlsx">');
+    expect(files.find((f) => f.path === "docinfo.ptx").content).toContain('data="../assets/data"');
+  });
+
+  it("leave no data directory declared when there are none", () => {
+    const xml = assembleProjectJson({ ...linking, files: [script] });
+    expect(xml).toContain('<directories external="../assets"/>');
+    expect(xml).toContain("<!-- missing data file: budget -->");
   });
 });
 
