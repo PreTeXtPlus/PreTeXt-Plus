@@ -32,7 +32,7 @@ const SnippetList = ({ canCreate }: SnippetListProps) => {
 
   return (
     <>
-      <div className="overflow-y-auto flex-1 min-h-0">
+      <div>
         {snippetView.length === 0 ? (
           <p className="m-0 py-2 px-3 text-slate-400 text-[0.78rem]">
             No snippets in this project yet.{" "}

@@ -170,7 +170,8 @@ settings drawer under the editor's title bar (see below).
   re-opening a branch the author shut when it remounts. The first two are also
   saved to localStorage per project, keyed by the host's `projectUrl` (no URL,
   no persistence).
-- **Snippets** / **Assets** (`toc/SnippetList.tsx`, `toc/AssetList.tsx`); hidden
+- **Snippets** / **Assets** (`toc/SnippetList.tsx`, with the data files below it in
+  `toc/DataFileList.tsx`; `toc/AssetList.tsx`); hidden
   along with their rail icons by `hideSnippets` / `hideAssets`. A placeholder
   with no record behind it (`unlinked`) has no source to open, so its row opens
   the "Link" creation form instead (see "Creating things" below). There are no
@@ -556,6 +557,41 @@ are in `docs/interactives-plan.md`.
   canvas template's script. A template builds the body, attributes and files from the
   ref; the form creates the record, then `onFiles` (`createInteractiveFiles`) its files,
   then opens it. `__tests__/interactives.test.ts` runs every template through the schema.
+
+### Data files (`src/dataFiles.ts`)
+
+A data file is a project file kept in the folder `data/` (`isDataFile`), which is all
+that sets it apart from an interactive's file in the pool, the collab map and the host's
+hooks. The document names it, so its `ref` is an ID the author chose and it has a `title`.
+See `docs/data-files-plan.md` for the why, and for the stages not built (data for programs
+and for PreFigure diagrams).
+
+- **The link**: `<plus:dataurl ref/>`, `\plus{dataurl}{ref}`, `:dataurl{ref="…"}` →
+  `<dataurl source="data/…">`, whose text is the placement's `title` (or Markdown `[text]`),
+  the file's title, or its file name. It is the one placeholder that belongs in a sentence,
+  and neither converter leaves one there (Markdown's keeps an inline directive as text;
+  LaTeX's ends the paragraph at a `\plus`), so `convertRecordSource` carries each through
+  as a word. Where only blocks may go, `expandRefs` gives it a `<p>` (`needsOwnParagraph`).
+  It has no `xml:id`, so it is placed any number of times with no `instance` and is not in
+  `parsePlacements`; `parseDataLinks` finds it.
+- **Every assembly function takes `files` last.** `Editors` passes `linkedFiles`, the data
+  files without their text, so typing in one does not reassemble the project.
+- **Renaming and removing** a file rewrites its links in divisions, snippets and exercises
+  (`rewriteDataLinks`). A path typed by hand is not followed, but counts as use
+  (`buildDataFileView`).
+- **Text or upload** is decided by `dataFileContent`: a text ending, valid UTF-8, no NUL,
+  at most 1 MB. An upload opens too (its drawer has the embed code), with
+  `UploadedDataFile` in place of the code editor.
+- **Preview**: the renderer takes a link to `external/…` for one to another division and
+  disables it; `previewFileLinks.ts` gives it back, and a click downloads the file as it is
+  in the editor.
+- **`data` is reserved** as the ID of a new interactive, whose files would land in the same
+  folder (`DATA_FOLDER_REF`, `useTakenInteractiveRefs`); one that already has it keeps it.
+- `withExternalDirectory(docinfo, external, data?)` declares the data directory only when
+  told to, and drops an author's own otherwise: a build stops at a declared directory that
+  is missing.
+- UI: `toc/DataFileList.tsx` under the snippets, `create/NewDataFileForm.tsx`,
+  `settings/DataFileSettings.tsx`. Shown only when the host passes `projectFiles`.
 
 ### Collaboration (`src/collab/`)
 

@@ -9,7 +9,7 @@
 import { fromXml } from "xast-util-from-xml";
 import { toXml } from "xast-util-to-xml";
 import type { Element, Root } from "xast";
-import type { Asset, Exercise, Snippet, SourceFormat } from "./types/editor";
+import type { Asset, Exercise, ProjectFile, Snippet, SourceFormat } from "./types/editor";
 import type {
   Division,
   DivisionType,
@@ -18,11 +18,11 @@ import type {
   DocumentSplitResult,
   RootDivisionType,
 } from "./types/sections";
-import { derivePretextContent } from "./contentConversion";
+import { derivePretextContent, type DerivedPretextResult } from "./contentConversion";
 import { resolveAssetRef, type GeneratedSourceIncluder } from "./assetTransforms";
 import { escapeAttribute, escapeText, unescapeAttribute } from "./xmlUtils";
 import { DEFAULT_DOENETML_VERSION, DOENET_STATIC_FALLBACK, docinfoHasDoenetml, doenetmlCdata } from "./doenet";
-import { INTERACTIVE_UNSTORED_ATTRS, isAuthoredInteractive } from "./interactives";
+import { fileName, INTERACTIVE_UNSTORED_ATTRS, isAuthoredInteractive } from "./interactives";
 import { DEFAULT_LATEX_IMAGE_PREAMBLE } from "./generators/tikz/document";
 import { findTagEnd, isNameStart, readName } from "./components/editorConfigs/xmlTags";
 
@@ -1453,10 +1453,22 @@ export const isExercisePlacementTag = (tag: string): tag is ExercisePlacementTag
 const EXERCISE_TAG_PATTERN = `(?:${EXERCISE_PLACEMENT_TAGS.join("|")})`;
 
 /**
+ * The placeholder tag that links to a data file, named (as an exercise's
+ * placement tags are) for the PreTeXt it becomes: a `<dataurl>`. Unlike every
+ * other placeholder it stands in running text, so Markdown spells it with
+ * the one colon of an inline directive.
+ */
+const DATA_LINK_TAG = "dataurl";
+
+/**
  * The tag — or a non-capturing alternation of tags — a record-ref helper
- * matches: `snippet`, or every tag that places an exercise.
+ * matches: `snippet`, every tag that places an exercise, or `dataurl`.
  */
 type RecordRefTagPattern = string;
+
+/** The Markdown directive for `tag`, as a regex source. A data link is read with either count of colons. */
+const markdownDirective = (tag: RecordRefTagPattern): string =>
+  `${tag === DATA_LINK_TAG ? "(?<!:)::?" : "::"}${tag}`;
 
 /** A `<plus:snippet ref="..."/>` snippet placeholder. */
 export interface SnippetRef {
@@ -1474,7 +1486,7 @@ function parseRecordRefs(
   const refs: SnippetRef[] = [];
   const source: Record<SourceFormat, string> = {
     pretext: `<plus:${tag}\\b[^>]*\\bref="([^"]+)"`,
-    markdown: `::${tag}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
+    markdown: `${markdownDirective(tag)}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
     latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${tag}\\}\\{([^}]+)\\}`,
   };
   const re = new RegExp(source[sourceFormat], "g");
@@ -1495,7 +1507,7 @@ function renameRecordRef(
   const oldR = escapeRegex(oldRef);
   const xmlRe = new RegExp(`(<plus:${tag}\\b[^>]*?\\bref=")${oldR}(")`, "g");
   const mdRe = new RegExp(
-    `(::${tag}(?:\\[[^\\]]*\\])?\\{[^}]*?\\bref=")${oldR}(")`,
+    `(${markdownDirective(tag)}(?:\\[[^\\]]*\\])?\\{[^}]*?\\bref=")${oldR}(")`,
     "g",
   );
   const latexRe = new RegExp(`(\\\\plus(?:\\[[^\\]]*\\])?\\{${tag}\\}\\{)${oldR}(\\})`, "g");
@@ -1509,15 +1521,19 @@ function removeRecordRef(tag: RecordRefTagPattern, content: string, ref: string)
   const r = escapeRegex(ref);
   const xmlRe = new RegExp(`<plus:${tag}\\b[^>]*?\\bref="${r}"[^>]*/?>`, "g");
   const mdRe = new RegExp(
-    `::${tag}(?:\\[[^\\]]*\\])?\\{[^}]*?\\bref="${r}"[^}]*\\}`,
+    `${markdownDirective(tag)}(?:\\[[^\\]]*\\])?\\{[^}]*?\\bref="${r}"[^}]*\\}`,
     "g",
   );
   const latexRe = new RegExp(`\\\\plus(?:\\[[^\\]]*\\])?\\{${tag}\\}\\{${r}\\}`, "g");
   return content.replace(xmlRe, "").replace(mdRe, "").replace(latexRe, "");
 }
 
-function recordEmbedCode(tag: "snippet" | ExercisePlacementTag, ref: string, sourceFormat: SourceFormat): string {
-  if (sourceFormat === "markdown") return `::${tag}{ref="${ref}"}`;
+function recordEmbedCode(
+  tag: "snippet" | typeof DATA_LINK_TAG | ExercisePlacementTag,
+  ref: string,
+  sourceFormat: SourceFormat,
+): string {
+  if (sourceFormat === "markdown") return `${tag === DATA_LINK_TAG ? ":" : "::"}${tag}{ref="${ref}"}`;
   if (sourceFormat === "latex") return `\\plus{${tag}}{${ref}}`;
   return `<plus:${tag} ref="${ref}"/>`;
 }
@@ -1646,6 +1662,47 @@ export function exerciseEmbedCode(
   tag: ExercisePlacementTag = "exercise",
 ): string {
   return recordEmbedCode(tag, ref, sourceFormat);
+}
+
+/** One `<plus:dataurl ref="..."/>` placeholder: the data file it links to, and where it is. */
+export interface DataLinkSpan {
+  ref: string;
+  /** Offset and length of the placeholder's text in the source. */
+  index: number;
+  length: number;
+}
+
+/**
+ * Every link to a data file in `content`, in document order: the PreTeXt
+ * (`<plus:dataurl ref="..."/>`), Markdown (`:dataurl{ref="..."}`) or LaTeX
+ * (`\plus{dataurl}{...}`) form, ignoring examples in verbatim spans.
+ */
+export function parseDataLinks(content: string, sourceFormat: SourceFormat): DataLinkSpan[] {
+  const source: Record<SourceFormat, string> = {
+    pretext: `<plus:${DATA_LINK_TAG}\\b[^>]*\\bref="([^"]+)"[^>]*>`,
+    markdown: `${markdownDirective(DATA_LINK_TAG)}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
+    latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${DATA_LINK_TAG}\\}\\{([^}]+)\\}`,
+  };
+  return Array.from(blankInert(content, sourceFormat).matchAll(new RegExp(source[sourceFormat], "g")), (m) => ({
+    ref: m[1],
+    index: m.index,
+    length: m[0].length,
+  }));
+}
+
+/** {@link renameSnippetRef}, for links to a data file. */
+export function renameDataLinkRef(content: string, oldRef: string, newRef: string): string {
+  return renameRecordRef(DATA_LINK_TAG, content, oldRef, newRef);
+}
+
+/** {@link removeSnippetRef}, for links to a data file. */
+export function removeDataLinkRef(content: string, ref: string): string {
+  return removeRecordRef(DATA_LINK_TAG, content, ref);
+}
+
+/** {@link snippetEmbedCode}, for the link readers download a data file by. */
+export function dataLinkEmbedCode(ref: string, sourceFormat: SourceFormat = "pretext"): string {
+  return recordEmbedCode(DATA_LINK_TAG, ref, sourceFormat);
 }
 
 // ---------------------------------------------------------------------------
@@ -3340,9 +3397,68 @@ const conversionCache = new Map<string, ConvertedDivision>();
  */
 const CONVERSION_CACHE_LIMIT = 2000;
 
+/** A link to a data file: Markdown's `[text]` and attributes, or LaTeX's options and ref, captured. */
+const DATA_LINK_RE: Record<"markdown" | "latex", RegExp> = {
+  markdown: new RegExp(
+    `${markdownDirective(DATA_LINK_TAG)}(?:\\[([^\\]\\n]*)\\])?\\{([^}\\n]*)\\}`,
+    "g",
+  ),
+  latex: new RegExp(`\\\\plus(?:\\[([^\\]]*)\\])?\\{${DATA_LINK_TAG}\\}\\{([^}]+)\\}`, "g"),
+};
+/** One `key=value` or `key={value}` of a LaTeX macro's optional argument. */
+const LATEX_OPTION_RE = /([\w:.-]+)\s*=\s*(?:\{([^}]*)\}|([^,]*))/g;
+
+/** What a match of {@link DATA_LINK_RE} says, as a placeholder's attributes. */
+function dataLinkAttrs(m: RegExpExecArray, sourceFormat: "markdown" | "latex"): PlaceholderAttr[] {
+  if (sourceFormat === "latex") {
+    const options = Array.from((m[1] ?? "").matchAll(LATEX_OPTION_RE), ([, name, braced, bare]) => ({
+      name,
+      value: (braced ?? bare).trim().replace(/\\([&%#$_{}])/g, "$1"),
+    }));
+    return [{ name: "ref", value: m[2].trim() }, ...options];
+  }
+  const attrs = Array.from(m[2].matchAll(ATTR_RE), ([, name, dq, sq]) => ({ name, value: dq ?? sq ?? "" }));
+  if (m[1]?.trim() && !attrs.some((a) => a.name === "title")) attrs.push({ name: "title", value: m[1].trim() });
+  return attrs;
+}
+
+/**
+ * {@link derivePretextContent}, for the text of a record. A link to a data
+ * file belongs in a sentence, and neither converter reads a placeholder in
+ * one: Markdown's leaves it as text, and LaTeX's takes it for a block and ends
+ * the paragraph there. So each is carried through the conversion as a word of
+ * its own and put back as the placeholder it is. The `[text]` a Markdown
+ * directive may have is the link's own text, as `title="…"` is.
+ */
+function convertRecordSource(source: string, sourceFormat: SourceFormat): DerivedPretextResult {
+  if (sourceFormat === "pretext") return derivePretextContent(source, sourceFormat);
+
+  let stem = "plusdatalink";
+  while (source.includes(stem)) stem += "x";
+  const placeholders: string[] = [];
+  let held = "";
+  let copied = 0;
+  for (const m of blankInert(source, sourceFormat).matchAll(DATA_LINK_RE[sourceFormat])) {
+    const attrs = dataLinkAttrs(m, sourceFormat);
+    if (!attrs.some((a) => a.name === "ref" && a.value)) continue;
+    held += `${source.slice(copied, m.index)}${stem}${placeholders.length}end`;
+    copied = m.index + m[0].length;
+    placeholders.push(
+      `<plus:${DATA_LINK_TAG} ${attrs.map((a) => `${a.name}="${escapeAttribute(a.value)}"`).join(" ")}/>`,
+    );
+  }
+  if (placeholders.length === 0) return derivePretextContent(source, sourceFormat);
+
+  const { pretextSource, pretextError } = derivePretextContent(held + source.slice(copied), sourceFormat);
+  return {
+    pretextSource: pretextSource?.replace(new RegExp(`${stem}(\\d+)end`, "g"), (_, i: string) => placeholders[Number(i)]),
+    pretextError,
+  };
+}
+
 /** A LaTeX/Markdown fragment converted to PreTeXt, or the failure as a comment. */
 function convertFragment(source: string, sourceFormat: SourceFormat, what: string): string {
-  const { pretextSource, pretextError } = derivePretextContent(source, sourceFormat);
+  const { pretextSource, pretextError } = convertRecordSource(source, sourceFormat);
   return pretextSource ?? `<!-- conversion error: ${what}: ${pretextError} -->`;
 }
 
@@ -3843,12 +3959,15 @@ export interface RecordPools {
   snippets: Snippet[];
   assets: Asset[];
   exercises: Exercise[];
+  /** Absent where a document can have no data files. */
+  files?: ProjectFile[];
 }
 
 /**
  * Scan `xml` for every `<plus:* ref="..."/>` placeholder and expand each one:
  * `image` resolves against `assets`, `snippet` resolves (recursively —
- * see {@link resolveSnippetRef}) against `snippets`, and anything else is
+ * see {@link resolveSnippetRef}) against `snippets`, `dataurl` against `files`
+ * ({@link resolveDataLink}), and anything else is
  * treated as a division ref and resolved via {@link resolveDivisionXml}.
  *
  * A placeholder naming its `instance` then has the identifiers in that markup
@@ -3885,9 +4004,14 @@ function expandRefs(
 ): string {
   return xml.replace(
     /<!--[\s\S]*?-->|<plus:([a-z-]+)\s([^>]*ref="[^"]+"[^>]*?)(?:\/>|>\s*<\/plus:\1>)/g,
-    (match, tag: string | undefined, attrs: string | undefined) => {
+    (match, tag: string | undefined, attrs: string | undefined, index: number) => {
       if (tag === undefined || attrs === undefined) return match;
       const ref = /ref="([^"]+)"/.exec(attrs)?.[1] ?? "";
+      if (tag === DATA_LINK_TAG) {
+        const link = resolveDataLink(ref, pools.files ?? [], attrs);
+        const isLink = !link.startsWith("<!--");
+        return isLink && needsOwnParagraph(xml, index, index + match.length) ? `<p>${link}</p>` : link;
+      }
       // The exercise tags come before the division fallback, which takes any
       // tag it is handed as a division placeholder.
       const instance = placeholderInstance(attrs);
@@ -3919,6 +4043,49 @@ function expandRefs(
         : finished;
     },
   );
+}
+
+/**
+ * A link to the data file `ref`: `<dataurl source="data/budget.xlsx">`, whose
+ * `@source` PreTeXt resolves against the external directory. The text is the
+ * placeholder's `title`, already XML as written; otherwise the file's own
+ * title, or its name if it has none. The placeholder's other attributes pass
+ * through, as every placeholder's do.
+ */
+function resolveDataLink(ref: string, files: ProjectFile[], attrs: string): string {
+  const file = files.find((f) => f.ref === ref);
+  if (!file) return `<!-- missing data file: ${ref} -->`;
+  const text = placeholderAttr(attrs, "title")?.trim() || escapeText(file.title?.trim() || fileName(file.path));
+  return applyPlaceholderAttrs(
+    `<dataurl source="${escapeAttribute(file.path)}">${text}</dataurl>`,
+    parsePlaceholderAttrs(attrs).filter((a) => a.name !== "title"),
+  );
+}
+
+/** Elements outside a paragraph that hold running text, where a link may stand as it is. */
+const TEXT_HOLDERS: ReadonlySet<string> = new Set([
+  "title", "subtitle", "shorttitle", "plaintitle", "caption", "cell", "line", "attribution",
+]);
+
+/**
+ * Whether the inline placeholder at `index`..`end` stands where only blocks
+ * may go — alone among a division's or a statement's blocks — so that what
+ * replaces it needs a `<p>` of its own. LaTeX converts a `\plus` on a line by
+ * itself that way, and an author may well paste one there. At the top of a
+ * fragment there is no telling, and it is left alone.
+ */
+function needsOwnParagraph(xml: string, index: number, end: number): boolean {
+  // Text right beside it: this is a sentence, whatever holds it.
+  if (/[^\s>]$/.test(xml.slice(0, index).trimEnd()) || /^\s*[^\s<]/.test(xml.slice(end))) return false;
+  const open: string[] = [];
+  for (let tag = nextTag(xml, 0); tag && tag.open < index; tag = nextTag(xml, tag.close)) {
+    if (!tag.closing) {
+      if (!tag.selfClosing) open.push(tag.name);
+    } else if (open.includes(tag.name)) {
+      open.length = open.lastIndexOf(tag.name);
+    }
+  }
+  return open.length > 0 && !open.includes("p") && !TEXT_HOLDERS.has(open[open.length - 1]);
 }
 
 /**
@@ -3984,10 +4151,7 @@ function resolveSnippetRef(
   // text inside it stays text.
   if (snippet.sourceFormat === "raw") return toCdata(snippet.source);
 
-  const { pretextSource, pretextError } = derivePretextContent(
-    snippet.source,
-    snippet.sourceFormat,
-  );
+  const { pretextSource, pretextError } = convertRecordSource(snippet.source, snippet.sourceFormat);
   const xml = pretextSource ?? `<!-- conversion error: ${pretextError} -->`;
   const nextAncestors = new Set(ancestors).add(ref);
   return expandRefs(xml, pools, nextAncestors, sink);
@@ -4194,9 +4358,10 @@ export function assembleProjectSource(
   assets: Asset[] = [],
   snippets: Snippet[] = [],
   exercises: Exercise[] = [],
+  files: ProjectFile[] = [],
 ): string {
   return ensureRootLabel(
-    resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises }, new Set()),
+    resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set()),
   );
 }
 
@@ -4292,24 +4457,29 @@ function withDefaultDoenetmlVersion(docinfo: string, body: string): string {
 }
 
 /**
- * `docinfo` declaring `directory` as the project's external directory —
- * `<directories external="…"/>`, where PreTeXt has read it from since
- * 2026-07-30 (the publication file's `source/directories/@external` is
- * deprecated). The path is relative to the main source file.
+ * `docinfo` declaring `external` as the project's external directory and, when
+ * given, `data` as its data directory — `<directories external="…" data="…"/>`,
+ * where PreTeXt has read them from since 2026-07-30 (the publication file's
+ * `source/directories/@external` is deprecated). Paths are relative to the
+ * main source file.
  *
  * For a host that decides where uploaded files sit beside the source it hands
  * a build, which is why this is not part of assembly: the layout is the
- * host's. Its value replaces one already there, since the host's archive is
- * what the directory has to match; a `@data` beside it is kept.
+ * host's. Its values replace those already there, since the host's archive is
+ * what the directories have to match. So with no `data`, an existing `@data`
+ * is dropped: a build stops at a declared directory that does not exist.
  */
-export function withExternalDirectory(docinfo: string, directory: string): string {
+export function withExternalDirectory(docinfo: string, external: string, data?: string): string {
+  const directories = [
+    { name: "external", value: escapeAttribute(external) },
+    ...(data === undefined ? [] : [{ name: "data", value: escapeAttribute(data) }]),
+  ];
   const existing = /<directories\b[^>]*>/.exec(docinfo);
   if (!existing) {
-    return appendToDocinfo(docinfo.trim(), `<directories external="${escapeAttribute(directory)}"/>`);
+    return appendToDocinfo(docinfo.trim(), `<directories ${directories.map(renderAttr).join(" ")}/>`);
   }
-  const startTag = setAttributes(existing[0], existing[0].endsWith("/>"), [
-    { name: "external", value: directory },
-  ]);
+  const current = data === undefined ? existing[0].replace(/\sdata\s*=\s*("[^"]*"|'[^']*')/, "") : existing[0];
+  const startTag = setAttributes(current, current.endsWith("/>"), directories);
   return docinfo.slice(0, existing.index) + startTag + docinfo.slice(existing.index + existing[0].length);
 }
 
@@ -4384,8 +4554,9 @@ export function assembleFullProjectSource(
   lang?: string,
   snippets: Snippet[] = [],
   exercises: Exercise[] = [],
+  files: ProjectFile[] = [],
 ): string {
-  const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises }, new Set());
+  const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set());
   return wrapInPretextDocument(body, docinfo, lang);
 }
 
@@ -4420,8 +4591,9 @@ export function assemblePreviewContextSource(
   lang?: string,
   snippets: Snippet[] = [],
   exercises: Exercise[] = [],
+  files: ProjectFile[] = [],
 ): string {
-  const pools = { divisions, snippets, assets, exercises };
+  const pools = { divisions, snippets, assets, exercises, files };
   const emptied = divisions.map((d) =>
     d.xmlId === openXmlId
       ? { ...d, source: "", title: "", sourceFormat: "pretext" as const }
@@ -4604,9 +4776,10 @@ export function assembleProjectFiles(
   lang?: string,
   snippets: Snippet[] = [],
   exercises: Exercise[] = [],
+  files: ProjectFile[] = [],
 ): SourceFile[] {
   const sink: SourceFileSink = { files: new Map(), divisions: true };
-  const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises }, new Set(), sink);
+  const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set(), sink);
 
   // The docinfo's DoenetML version depends on what the document uses, and the
   // document is now every file.
@@ -4723,8 +4896,9 @@ export function assembleSnippetPreviewSource(
   docinfo: string,
   lang?: string,
   exercises: Exercise[] = [],
+  files: ProjectFile[] = [],
 ): string {
-  const body = resolveSnippetRef(snippetRef, { divisions, snippets, assets, exercises }, new Set());
+  const body = resolveSnippetRef(snippetRef, { divisions, snippets, assets, exercises, files }, new Set());
   // A snippet's title is plain text, so it is escaped into the element.
   const title = escapeText(snippetPreviewTitle(snippets.find((s) => s.ref === snippetRef)));
   return wrapInPretextDocument(

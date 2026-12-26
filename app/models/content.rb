@@ -1,6 +1,6 @@
 # One piece of a project's content: a division of the document, a snippet, an
-# exercise, an interactive, an asset, or a file an interactive loads. `kind`
-# says which.
+# exercise, an interactive, an asset, or a file (what an interactive loads, or a
+# data file the document uses). `kind` says which.
 #
 # They share a table because they share almost everything that matters: every
 # one is named by a `ref` that a `<plus:* ref="..."/>` placeholder elsewhere in
@@ -50,6 +50,9 @@ class Content < ApplicationRecord
   # `project_file` and not `file`: that word is taken, as the old spelling of
   # `file_asset` (Content::AssetBehavior::LEGACY_ASSET_KINDS).
   ASSET_KINDS = %w[ file_asset authored_asset ].freeze
+  # What an account's asset limit counts (User#asset_quota): its assets, and every
+  # project file. See docs/data-files-plan.md, Decision 1.
+  ASSET_QUOTA_KINDS = [ *ASSET_KINDS, "project_file" ].freeze
   # The kinds an exercise-like placeholder (<plus:exercise>, <plus:project>,
   # <plus:interactive>, ...) resolves against. They travel together, as the
   # two asset kinds do: one collection in the editor, in the project's JSON and
@@ -63,6 +66,7 @@ class Content < ApplicationRecord
   scope :exercise_pool, -> { where(kind: EXERCISE_POOL_KINDS) }
   scope :project_files, -> { where(kind: :project_file) }
   scope :assets, -> { where(kind: ASSET_KINDS) }
+  scope :counted_as_assets, -> { where(kind: ASSET_QUOTA_KINDS) }
 
   # The format of `source`, which decides how it is edited and how it reaches the
   # assembled document. Divisions and snippets are prose in one of three markup
@@ -133,6 +137,10 @@ class Content < ApplicationRecord
 
   def asset?
     file_asset? || authored_asset?
+  end
+
+  def counted_as_asset?
+    ASSET_QUOTA_KINDS.include?(kind)
   end
 
   private

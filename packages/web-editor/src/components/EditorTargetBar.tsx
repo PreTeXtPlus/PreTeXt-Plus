@@ -6,9 +6,11 @@ import { buildProjectSnippetView } from "../snippetView";
 import { buildProjectExerciseView } from "../exerciseView";
 import { useEditorStore } from "../store/hooks";
 import type { EditorTarget } from "./editorTarget";
-import { AssetsIcon, CaretIcon, ExercisesIcon, GearIcon, InteractivesIcon, SnippetsIcon, TocIcon } from "./icons";
+import { AssetsIcon, CaretIcon, DataFileIcon, ExercisesIcon, GearIcon, InteractivesIcon, SnippetsIcon, TocIcon } from "./icons";
 import { fileName, isInteractive } from "../interactives";
+import { buildDataFileView, dataFileTitle, isDataFile } from "../dataFiles";
 import FileSettings from "./settings/FileSettings";
+import DataFileSettings, { type DataFileActions } from "./settings/DataFileSettings";
 import type { FileActions } from "./settings/InteractiveFiles";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
 import { useDivisionActions } from "./toc/useDivisionActions";
@@ -28,6 +30,8 @@ export interface EditorTargetBarProps {
   onSaveExercise: (exercise: Exercise, prevRef: string) => Promise<void>;
   /** What can be done to the files interactives load; absent for a reader. */
   fileActions?: FileActions;
+  /** The same for a data file; absent for a reader. */
+  dataFileActions?: DataFileActions;
   /** Persist an asset metadata edit — see `AssetSettings`' `onSave`. */
   onSaveAsset: (asset: Asset, prevRef: string) => Promise<void>;
   /** Offer "Replace image…", which opens the "Replace asset" form. */
@@ -46,10 +50,13 @@ const KIND_LABELS: Record<EditorTarget["kind"], string> = {
 export const KindIcon = ({
   kind,
   interactive,
+  dataFile,
 }: {
   kind: EditorTarget["kind"];
   /** The record is an interactive, which the exercise pool also holds. */
   interactive?: boolean;
+  /** The file is a data file, rather than an interactive's. */
+  dataFile?: boolean;
 }) => {
   const Icon =
     kind === "division"
@@ -59,12 +66,12 @@ export const KindIcon = ({
         : kind === "exercise"
           ? interactive ? InteractivesIcon : ExercisesIcon
           : kind === "file"
-            ? InteractivesIcon
+            ? dataFile ? DataFileIcon : InteractivesIcon
             : AssetsIcon;
   return (
     <span
       className="inline-flex shrink-0 text-slate-500 [&>svg]:w-6 [&>svg]:h-6"
-      title={interactive ? "Interactive" : KIND_LABELS[kind]}
+      title={interactive ? "Interactive" : dataFile ? "Data file" : KIND_LABELS[kind]}
     >
       <Icon />
     </span>
@@ -92,6 +99,7 @@ const EditorTargetBar = ({
   onSaveExercise,
   onSaveAsset,
   fileActions,
+  dataFileActions,
   canReplaceAsset,
 }: EditorTargetBarProps) => {
   const startCreate = useEditorStore((s) => s.startCreate);
@@ -101,6 +109,7 @@ const EditorTargetBar = ({
   const projectSnippets = useEditorStore((s) => s.projectSnippets);
   const projectAssets = useEditorStore((s) => s.projectAssets);
   const projectExercises = useEditorStore((s) => s.projectExercises);
+  const projectFiles = useEditorStore((s) => s.projectFiles);
   const { rootDivision } = useDivisionActions();
   const embedFormat: SourceFormat = rootDivision?.sourceFormat ?? "pretext";
 
@@ -120,7 +129,15 @@ const EditorTargetBar = ({
   // or the open item change — not on every render of the bar.
   const rootXmlId = rootDivision?.xmlId ?? null;
   const notPlaced = useMemo(() => {
-    if (!target || target.kind === "file") return false;
+    if (!target) return false;
+    if (target.kind === "file") {
+      if (!isDataFile(target.file)) return false;
+      const view = buildDataFileView(
+        { divisions, snippets: projectSnippets, exercises: projectExercises },
+        projectFiles,
+      );
+      return view.some((r) => r.ref === target.file.ref && r.status === "unused");
+    }
     if (target.kind === "division") {
       return (
         findDivisionPlacement(divisions ?? [], rootXmlId, target.division.xmlId)
@@ -140,7 +157,7 @@ const EditorTargetBar = ({
           (r) => r.ref === target.asset.ref,
         );
     return !!row && !row.inDocument;
-  }, [target, divisions, rootXmlId, projectSnippets, projectExercises, projectAssets]);
+  }, [target, divisions, rootXmlId, projectSnippets, projectExercises, projectAssets, projectFiles]);
 
   if (!target) return null;
 
@@ -151,8 +168,11 @@ const EditorTargetBar = ({
   const showPanel = canToggleDrawer && isOpen;
 
   const toggle = () => setSettingsDrawerOpen(!isOpen);
+  const targetIsDataFile = target.kind === "file" && isDataFile(target.file);
   const targetLabel =
-    target.kind === "exercise" && isInteractive(target.exercise) ? "Interactive" : KIND_LABELS[target.kind];
+    target.kind === "exercise" && isInteractive(target.exercise)
+      ? "Interactive"
+      : targetIsDataFile ? "Data file" : KIND_LABELS[target.kind];
 
   let title: string;
   let id: string;
@@ -174,6 +194,10 @@ const EditorTargetBar = ({
     title = exercise.title || exercise.ref;
     id = exercise.ref;
     if (notPlaced) status = "not used yet";
+  } else if (target.kind === "file" && targetIsDataFile) {
+    title = dataFileTitle(target.file);
+    id = target.file.ref;
+    if (notPlaced) status = "not used yet";
   } else if (target.kind === "file") {
     title = fileName(target.file.path);
     id = target.file.path;
@@ -191,14 +215,18 @@ const EditorTargetBar = ({
         data-testid="editor-target-bar"
         className="flex items-center gap-2 h-9 px-2 bg-[#f5f6f8] border-b border-[#dde0e6] select-none"
       >
-        <KindIcon kind={target.kind} interactive={target.kind === "exercise" && isInteractive(target.exercise)} />
+        <KindIcon
+          kind={target.kind}
+          interactive={target.kind === "exercise" && isInteractive(target.exercise)}
+          dataFile={targetIsDataFile}
+        />
         <span
           data-testid="editor-target-title"
           className={clsx(
             "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[0.85rem] font-semibold text-slate-800",
             target.kind === "snippet" && !target.snippet.title && "font-mono",
             target.kind === "exercise" && !target.exercise.title && "font-mono",
-            target.kind === "file" && "font-mono",
+            target.kind === "file" && !(targetIsDataFile && target.file.title) && "font-mono",
           )}
           title={title}
         >
@@ -225,7 +253,7 @@ const EditorTargetBar = ({
             aria-expanded={isOpen}
             aria-controls="editor-settings-drawer"
             aria-label={isOpen ? "Close settings" : `${targetLabel} settings`}
-            title={isOpen ? "Hide settings (Esc)" : `Show ${KIND_LABELS[target.kind].toLowerCase()} settings`}
+            title={isOpen ? "Hide settings (Esc)" : `Show ${targetIsDataFile ? "data file" : KIND_LABELS[target.kind].toLowerCase()} settings`}
           >
             <GearIcon />
             <CaretIcon up={isOpen} />
@@ -272,7 +300,16 @@ const EditorTargetBar = ({
                 readOnly={readOnly}
               />
             )}
-            {target.kind === "file" && (
+            {target.kind === "file" && targetIsDataFile && (
+              <DataFileSettings
+                key={target.file.id ?? target.file.ref}
+                file={target.file}
+                embedFormat={embedFormat}
+                inDocument={!notPlaced}
+                actions={dataFileActions}
+              />
+            )}
+            {target.kind === "file" && !targetIsDataFile && (
               <FileSettings
                 key={target.file.id ?? target.file.ref}
                 file={target.file}

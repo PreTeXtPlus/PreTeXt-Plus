@@ -18,8 +18,8 @@ import {
 import InteractiveFiles, { type FileActions } from "./InteractiveFiles";
 import { buildProjectExerciseView } from "../../exerciseView";
 import { canDuplicateExercise } from "../../duplicate";
-import { useEditorStore, useTakenRefs } from "../../store/hooks";
-import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
+import { useEditorStore, useTakenInteractiveRefs, useTakenRefs } from "../../store/hooks";
+import { ID_REQUIRED_MESSAGE, idTakenMessage, interactiveIdTakenMessage } from "../../idRules";
 import {
   CommitField,
   EmbedCode,
@@ -79,7 +79,8 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
   const [placementTag, setPlacementTag] = useState<ExercisePlacementTag>(
     () => row?.placedAs[0] ?? (explorerView === "interactives" ? "interactive" : "exercise"),
   );
-  const takenRefs = useTakenRefs();
+  const exerciseTakenRefs = useTakenRefs();
+  const interactiveTakenRefs = useTakenInteractiveRefs();
   const removeExercise = useEditorStore((s) => s.removeExercise);
   const duplicateSupport = useEditorStore((s) => s.duplicateSupport);
   const startDuplicate = useEditorStore((s) => s.startDuplicate);
@@ -97,8 +98,8 @@ const ExerciseSettings = ({ exercise, embedFormat, onSave, fileActions, readOnly
       return ID_REQUIRED_MESSAGE;
     }
     if (ref === exercise.ref) return;
-    if (takenRefs.has(ref)) {
-      return idTakenMessage(ref);
+    if ((isInteractive(exercise) ? interactiveTakenRefs : exerciseTakenRefs).has(ref)) {
+      return isInteractive(exercise) ? interactiveIdTakenMessage(ref) : idTakenMessage(ref);
     }
     await onSave({ ...exercise, ref }, exercise.ref);
   };

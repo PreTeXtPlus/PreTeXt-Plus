@@ -1440,7 +1440,7 @@ function EditorApp({ config }) {
   const onCreateFile = useCallback(
     async (file) => {
       const json = await patchProjectJson({
-        files_attributes: [ { ref: file.ref, path: file.path, source: file.source ?? "" } ],
+        files_attributes: [ { ref: file.ref, title: file.title, path: file.path, source: file.source ?? "" } ],
       });
       const created = toEditorFile(
         railsFileToEditor((json.files ?? []).find((f) => f.ref === file.ref)),
@@ -1453,8 +1453,8 @@ function EditorApp({ config }) {
   );
 
   const onFileUpload = useCallback(
-    async (upload, path, ref) => {
-      const json = await patchProjectUpload("files_attributes", { ref, path, file: upload });
+    async (upload, path, ref, title) => {
+      const json = await patchProjectUpload("files_attributes", { ref, title, path, file: upload });
       const created = toEditorFile(
         railsFileToEditor((json.files ?? []).find((f) => f.ref === ref)),
       );
@@ -1465,7 +1465,7 @@ function EditorApp({ config }) {
     [patchProjectUpload, invalidateSnippetQueries, recordCreated],
   );
 
-  // A file's path, keyed by `id`. A text file's text is sent too, since a
+  // A file's path, and a data file's ref and title, keyed by `id`. A text file's text is sent too, since a
   // metadata write carries every field (see writeRecord); an upload has none.
   const onFileUpdate = useCallback(
     async (file) => {
@@ -1473,6 +1473,8 @@ function EditorApp({ config }) {
         patchProjectJson({
           files_attributes: [ {
             id: file.id,
+            ref: file.ref,
+            title: file.title,
             path: file.path,
             ...(file.binary ? {} : { source: file.source ?? "" }),
           } ],

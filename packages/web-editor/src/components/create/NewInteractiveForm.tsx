@@ -3,8 +3,8 @@ import clsx from "clsx";
 import type { Exercise } from "../../types/editor";
 import { sanitizeXmlId, slugifyTitle, uniqueRef } from "../../sectionUtils";
 import { normalizeLineEndings } from "../../lineEndings";
-import { useTakenRefs } from "../../store/hooks";
-import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
+import { useTakenInteractiveRefs } from "../../store/hooks";
+import { ID_REQUIRED_MESSAGE, interactiveIdTakenMessage } from "../../idRules";
 import {
   INTERACTIVE_TEMPLATES,
   canvasInteractiveDraft,
@@ -60,7 +60,7 @@ type NewInteractiveType = "pretext" | "doenetml";
  * and opens in Doenet's editor.
  */
 const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChange }: NewInteractiveFormProps) => {
-  const takenRefs = useTakenRefs();
+  const takenRefs = useTakenInteractiveRefs();
 
   const [title, setTitle] = useState("");
   const [editedRef, setEditedRef] = useState<string | null>(null);
@@ -106,7 +106,7 @@ const NewInteractiveForm = ({ onCreate, onFiles, onCreated, onCancel, onBusyChan
       return;
     }
     if (takenRefs.has(sanitized)) {
-      setError(idTakenMessage(sanitized));
+      setError(interactiveIdTakenMessage(sanitized));
       return;
     }
     setError(null);

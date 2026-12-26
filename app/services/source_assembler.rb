@@ -83,7 +83,10 @@ class SourceAssembler
         } ],
         assets: [ asset_json(@asset) ],
         snippets: [],
-        exercises: []
+        exercises: [],
+        # None is in the one-figure archive this is assembled for, and a docinfo
+        # declaring a data directory that is not there fails the render.
+        files: []
       )
     end
   end
@@ -150,7 +153,8 @@ class SourceAssembler
       divisions: @project.divisions.map { |division| division_json(division) },
       assets: @project.assets.map { |asset| asset_json(asset) },
       snippets: @project.snippets.map { |snippet| snippet_json(snippet) },
-      exercises: @project.exercises.map { |exercise| exercise_json(exercise) }
+      exercises: @project.exercises.map { |exercise| exercise_json(exercise) },
+      files: @project.files.map { |file| file_json(file) }
     }
   end
 
@@ -217,6 +221,17 @@ class SourceAssembler
         source: exercise.source,
         source_format: exercise.source_format,
         attrs: exercise.attrs
+      }
+    end
+
+    # What a placeholder naming the file needs. Its contents are not in the
+    # document: the archive ships them (ProjectArchiveBuilder).
+    def file_json(file)
+      {
+        id: file.id,
+        ref: file.ref,
+        title: file.title,
+        path: file.path
       }
     end
 end

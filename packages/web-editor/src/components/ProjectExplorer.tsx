@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import clsx from "clsx";
 import ArticleToc from "./toc/ArticleToc";
 import SnippetList from "./toc/SnippetList";
+import DataFileList from "./toc/DataFileList";
 import ExerciseList from "./toc/ExerciseList";
 import AssetList from "./toc/AssetList";
 import FindReplacePanel from "./toc/FindReplacePanel";
@@ -43,6 +44,8 @@ export interface ProjectExplorerProps {
   canCreateSnippets?: boolean;
   /** If true, hides the Snippets view entirely. */
   hideSnippets?: boolean;
+  /** Offer "New data file" in the Snippets view, which lists them when the host keeps project files. */
+  canCreateDataFiles?: boolean;
   /** Offer "New exercise" in the Exercises view (the host keeps an exercise pool). */
   canCreateExercises?: boolean;
   /** If true, hides the Exercises view entirely. */
@@ -65,6 +68,7 @@ const ProjectExplorer = ({
   hideAssets,
   canCreateSnippets,
   hideSnippets,
+  canCreateDataFiles,
   canCreateExercises,
   hideExercises,
   readOnly,
@@ -78,6 +82,7 @@ const ProjectExplorer = ({
   const projectAssets = useEditorStore((s) => s.projectAssets) ?? [];
   const projectSnippets = useEditorStore((s) => s.projectSnippets) ?? [];
   const projectExercises = useEditorStore((s) => s.projectExercises) ?? [];
+  const hasFiles = useEditorStore((s) => s.projectFiles !== undefined);
   const startCreate = useEditorStore((s) => s.startCreate);
 
   const isHidden = (view: ExplorerView) =>
@@ -206,7 +211,12 @@ const ProjectExplorer = ({
           </div>
           {activeView === "toc" && <ArticleToc readOnly={readOnly} />}
           {activeView === "snippets" && (
-            <SnippetList canCreate={canCreateSnippet} />
+            <div className="overflow-y-auto flex-1 min-h-0">
+              <SnippetList canCreate={canCreateSnippet} />
+              {/* Listed here, as they are not used often enough to need a view of
+                  their own (docs/data-files-plan.md, Decision 2). */}
+              {hasFiles && <DataFileList canCreate={!readOnly && !!canCreateDataFiles} />}
+            </div>
           )}
           {activeView === "exercises" && (
             <ExerciseList canCreate={canCreateExercise} />

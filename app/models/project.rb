@@ -45,7 +45,7 @@ class Project < ApplicationRecord
   # an exercise unless it says it is an interactive (see #exercises_attributes=).
   has_many :exercises, -> { exercise_pool.create_with(kind: :exercise) }, class_name: "Content", inverse_of: :project
   has_many :interactives, -> { interactives }, class_name: "Content", inverse_of: :project
-  # What interactives load from the external directory (Content::FileBehavior).
+  # What interactives load from the external directory, and data files (Content::FileBehavior).
   has_many :files, -> { project_files }, class_name: "Content", inverse_of: :project
   has_many :assets, -> { assets }, class_name: "Content", inverse_of: :project
   # allow_destroy lets the editor remove a record by sending `_destroy: true`.

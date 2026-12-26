@@ -1,0 +1,327 @@
+/**
+ * Data files in the editor: listed with the snippets, added from a form in the
+ * editor pane, and renamed or removed along with the links to them.
+ *
+ * @vitest-environment jsdom
+ */
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { forwardRef, useImperativeHandle } from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import Editors from "../components/Editors";
+import type { Division } from "../types/sections";
+import type { EditorContentChange, Exercise, ProjectFile, Snippet } from "../types/editor";
+
+vi.mock("../components/CodeEditor", () => {
+  const Mock = forwardRef(
+    (props: { content: string; onChange: (value: string | undefined) => void }, ref) => {
+      useImperativeHandle(ref, () => ({ focus: () => {}, flushPendingChange: () => {} }));
+      return (
+        <textarea data-testid="code-editor" value={props.content} onChange={(e) => props.onChange(e.target.value)} />
+      );
+    },
+  );
+  return { __esModule: true, default: Mock };
+});
+vi.mock("../components/LivePreview", () => ({
+  __esModule: true,
+  default: (props: { content: string }) => <pre data-testid="live-preview">{props.content}</pre>,
+}));
+
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver = globalThis.ResizeObserver ?? (ResizeObserverStub as never);
+
+const divisions: Division[] = [
+  {
+    id: "1", xmlId: "doc", title: "Main", type: "article", sourceFormat: "pretext",
+    source: '<p>Get <plus:dataurl ref="iris"/> or <plus:dataurl ref="gone"/>.</p>\n<plus:snippet ref="sn"/>',
+  },
+];
+const snippet: Snippet = { id: "s1", ref: "sn", source: 'See :dataurl{ref="iris"} here.', sourceFormat: "markdown" };
+const exercise: Exercise = {
+  id: "e1", ref: "ex", title: "Q", source: '<statement><p><plus:dataurl ref="iris"/></p></statement>', attrs: {},
+};
+const iris: ProjectFile = { id: "f1", ref: "iris", title: "Iris", path: "data/iris.csv", source: "a,b\n" };
+const budget: ProjectFile = {
+  id: "f2", ref: "budget", path: "data/budget.xlsx", source: "", binary: true, url: "/external/data/budget.xlsx",
+};
+const script: ProjectFile = { id: "f3", ref: "file_x", path: "dots/main.js", source: "draw();" };
+
+function renderEditors(overrides: Partial<Parameters<typeof Editors>[0]> = {}) {
+  const changes: EditorContentChange[] = [];
+  const onCreateFile = vi.fn(async (file: ProjectFile) => file);
+  const onFileUpload = vi.fn(
+    async (_file: File, path: string, ref: string, title?: string): Promise<ProjectFile> => ({
+      id: `u-${ref}`, ref, title, path, source: "", binary: true, url: `/external/${path}`,
+    }),
+  );
+  const onFileUpdate = vi.fn(async () => {});
+  const onFileRemove = vi.fn();
+  render(
+    <Editors
+      divisions={structuredClone(divisions)}
+      rootDivisionId="doc"
+      projectType="article"
+      title="Doc"
+      topBar={{}}
+      projectSnippets={[snippet]}
+      projectExercises={[exercise]}
+      projectFiles={[iris, budget, script]}
+      onContentChange={(c) => changes.push(c)}
+      onCreateFile={onCreateFile}
+      onFileUpload={onFileUpload}
+      onFileUpdate={onFileUpdate}
+      onFileRemove={onFileRemove}
+      {...overrides}
+    />,
+  );
+  /** The last source reported for each record, by ref. */
+  const sources = () =>
+    Object.fromEntries(changes.map((c) => ["xmlId" in c ? c.xmlId : c.ref, c.source]));
+  return { onCreateFile, onFileUpload, onFileUpdate, onFileRemove, sources };
+}
+
+const list = () => within(screen.getByTestId("data-file-list"));
+const showSnippets = () => fireEvent.click(screen.getByTestId("explorer-tab-snippets"));
+const open = (ref: string) => fireEvent.click(within(screen.getByTestId(`data-file-row-${ref}`)).getByRole("button"));
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const type = (label: string, value: string) => fireEvent.change(field(label), { target: { value } });
+const click = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+};
+const choose = (name: string, content: BlobPart) =>
+  fireEvent.change(screen.getByTestId("new-data-file-input"), { target: { files: [new File([content], name)] } });
+const commit = async (label: string, value: string) => {
+  type(label, value);
+  await act(async () => {
+    fireEvent.keyDown(field(label), { key: "Enter" });
+    fireEvent.blur(field(label));
+  });
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("the Data files group", () => {
+  it("lists the data files under the snippets, with the missing and the unused marked", () => {
+    renderEditors();
+    showSnippets();
+
+    expect(list().getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Irisiris.csv",
+      "⚠gone — missing data file",
+      "budget.xlsxbudget.xlsx — not used yet",
+    ]);
+    expect(screen.getByTestId("snippet-row-sn")).toBeInTheDocument();
+  });
+
+  it("is absent from a host that keeps no files", () => {
+    renderEditors({ projectFiles: undefined, onCreateFile: undefined });
+    showSnippets();
+    expect(screen.queryByTestId("data-file-list")).toBeNull();
+  });
+
+  it("offers a reader nothing to add", () => {
+    renderEditors({ readOnly: true });
+    showSnippets();
+    expect(screen.queryByTestId("toc-new-data-file-btn")).toBeNull();
+    open("gone");
+    expect(screen.queryByTestId("new-item-pane")).toBeNull();
+  });
+});
+
+describe("opening a data file", () => {
+  it("edits a text file, with its settings and embed code showing", () => {
+    const { sources } = renderEditors();
+    showSnippets();
+    open("iris");
+
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Iris");
+    expect(within(screen.getByRole("tab", { name: /Iris/ })).getByTitle("Data file")).toBeInTheDocument();
+    expect(within(screen.getByTestId("data-file-settings")).getByText('<plus:dataurl ref="iris"/>')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("code-editor"), { target: { value: "a,b\n1,2\n" } });
+    expect(sources()).toEqual({ iris: "a,b\n1,2\n" });
+  });
+
+  it("shows a note in place of the editor for an upload", () => {
+    renderEditors();
+    showSnippets();
+    open("budget");
+
+    expect(screen.getByTestId("uploaded-data-file")).toHaveTextContent("budget.xlsx is kept as it was uploaded");
+    expect(screen.getByTestId("code-editor").parentElement).toHaveClass("hidden");
+    expect(screen.getByTestId("data-file-settings")).toHaveTextContent("isn't used in the document yet");
+  });
+});
+
+describe("adding a data file", () => {
+  it("uploads a spreadsheet under what its name suggests, and opens it", async () => {
+    const { onFileUpload } = renderEditors();
+    showSnippets();
+    fireEvent.click(screen.getByTestId("toc-new-data-file-btn"));
+    choose("Sales figures.xlsx", "PK");
+
+    expect([field("Title").value, field("ID").value, field("File name").value]).toEqual([
+      "Sales figures", "sales-figures", "Sales-figures.xlsx",
+    ]);
+    await click("Create");
+    expect(onFileUpload).toHaveBeenCalledWith(expect.any(File), "data/Sales-figures.xlsx", "sales-figures", "Sales figures");
+    expect(screen.queryByTestId("new-item-pane")).toBeNull();
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Sales figures");
+  });
+
+  it("keeps a csv as text to edit", async () => {
+    const { onCreateFile, onFileUpload } = renderEditors();
+    showSnippets();
+    fireEvent.click(screen.getByTestId("toc-new-data-file-btn"));
+    choose("heights.csv", "h\r\n1\r\n");
+    await click("Create");
+
+    expect(onFileUpload).not.toHaveBeenCalled();
+    expect(onCreateFile).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: "heights", title: "Heights", path: "data/heights.csv", source: "h\n1\n" }),
+    );
+    expect(screen.getByTestId("code-editor")).toHaveValue("h\n1\n");
+  });
+
+  it("starts an empty text file from a title alone, and refuses any other kind", async () => {
+    const { onCreateFile } = renderEditors();
+    showSnippets();
+    fireEvent.click(screen.getByTestId("toc-new-data-file-btn"));
+    type("Title", "Rainfall");
+    expect(field("File name").value).toBe("rainfall.csv");
+
+    type("File name", "rainfall.xlsx");
+    await click("Create");
+    expect(screen.getByRole("alert")).toHaveTextContent("ending for a text file");
+
+    type("File name", "rainfall.tsv");
+    await click("Create");
+    expect(onCreateFile).toHaveBeenCalledWith(expect.objectContaining({ ref: "rainfall", path: "data/rainfall.tsv", source: "" }));
+  });
+
+  it("refuses a taken name or ID, and shows what the host says", async () => {
+    renderEditors({
+      onCreateFile: async () => {
+        throw new Error("Asset limit (100) reached for this account.");
+      },
+    });
+    showSnippets();
+    fireEvent.click(screen.getByTestId("toc-new-data-file-btn"));
+    type("Title", "Iris two");
+    type("File name", "iris.csv");
+    await click("Create");
+    expect(screen.getByRole("alert")).toHaveTextContent("already a data file named iris.csv");
+
+    type("File name", "iris-two.csv");
+    type("ID", "sn");
+    await click("Create");
+    expect(screen.getByRole("alert")).toHaveTextContent('"sn" is already used');
+
+    type("ID", "iris-two");
+    await click("Create");
+    expect(screen.getByRole("alert")).toHaveTextContent("Asset limit (100) reached");
+    expect(screen.getByTestId("new-item-pane")).toBeInTheDocument();
+  });
+
+  it("fills in for a missing one, whose links follow the ID it is given", async () => {
+    const { sources } = renderEditors();
+    showSnippets();
+    open("gone");
+    expect(screen.getByTestId("new-item-heading")).toHaveTextContent("Add missing data file");
+    expect(field("ID").value).toBe("gone");
+
+    choose("found.csv", "x\n");
+    type("ID", "found");
+    await click("Create");
+    expect(sources().doc).toContain('<plus:dataurl ref="found"/>');
+    expect(list().queryByText(/missing data file/)).toBeNull();
+  });
+
+  it("drops a missing one's links instead, when that is what the author wants", async () => {
+    const { sources } = renderEditors();
+    showSnippets();
+    open("gone");
+    await click("Remove from document");
+    expect(sources().doc).not.toContain('ref="gone"');
+    expect(sources().doc).toContain('ref="iris"');
+  });
+});
+
+describe("changing a data file", () => {
+  it("renames its ID in divisions, snippets and exercises", async () => {
+    const { onFileUpdate, sources } = renderEditors();
+    showSnippets();
+    open("iris");
+    await commit("ID", "flowers");
+
+    expect(onFileUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: "f1", ref: "flowers", path: "data/iris.csv" }));
+    expect(sources()).toMatchObject({
+      doc: expect.stringContaining('<plus:dataurl ref="flowers"/>'),
+      sn: 'See :dataurl{ref="flowers"} here.',
+      ex: '<statement><p><plus:dataurl ref="flowers"/></p></statement>',
+    });
+    expect(screen.getByTestId("editor-target-title")).toHaveTextContent("Iris");
+  });
+
+  it("renames the file, but not to a taken name or one that would stop it being text", async () => {
+    const { onFileUpdate } = renderEditors({
+      projectFiles: [iris, { ...iris, id: "f9", ref: "other", path: "data/other.csv" }],
+    });
+    showSnippets();
+    open("iris");
+    await commit("File name", "other.csv");
+    expect(screen.getByTestId("data-file-settings")).toHaveTextContent("already a data file named other.csv");
+    await commit("File name", "iris.xlsx");
+    expect(screen.getByTestId("data-file-settings")).toHaveTextContent("ending for a text file");
+    expect(onFileUpdate).not.toHaveBeenCalled();
+
+    await commit("File name", "flowers.csv");
+    expect(onFileUpdate).toHaveBeenCalledWith(expect.objectContaining({ ref: "iris", path: "data/flowers.csv", source: "a,b\n" }));
+  });
+
+  it("changes a link's text with its title, in the assembled document", async () => {
+    renderEditors({ onPreviewRebuild: async () => {} });
+    showSnippets();
+    open("iris");
+    await commit("Title", "Iris data");
+    fireEvent.click(screen.getByTestId("explorer-tab-toc"));
+    fireEvent.click(screen.getAllByText("Main")[0]);
+    expect(screen.getByTestId("live-preview")).toHaveTextContent('<dataurl source="data/iris.csv">Iris data</dataurl>');
+  });
+
+  it("removes it with every link to it, once confirmed", async () => {
+    const { onFileRemove, sources } = renderEditors();
+    showSnippets();
+    open("iris");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await click("Delete file");
+    expect(onFileRemove).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await click("Delete file");
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Every link to it"));
+    expect(onFileRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "f1" }));
+    for (const source of [sources().doc, sources().sn, sources().ex]) expect(source).not.toContain("iris");
+    expect(screen.queryByTestId("data-file-row-iris")).toBeNull();
+  });
+});
+
+describe("an interactive", () => {
+  it("cannot be given the ID data, whose folder holds the data files", async () => {
+    const onCreateExercise = vi.fn();
+    renderEditors({ onCreateExercise });
+    fireEvent.click(screen.getByTestId("explorer-tab-interactives"));
+    fireEvent.click(screen.getByRole("button", { name: "New interactive" }));
+    type("Title", "Data");
+    expect(field("ID").value).toBe("data-2");
+    type("ID", "data");
+    await click("Create");
+    expect(screen.getByText(/An interactive can't have the ID "data"/)).toBeInTheDocument();
+    expect(onCreateExercise).not.toHaveBeenCalled();
+  });
+});

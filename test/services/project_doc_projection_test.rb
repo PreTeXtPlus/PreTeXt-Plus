@@ -16,6 +16,7 @@ class ProjectDocProjectionTest < ActiveSupport::TestCase
   TEXT_FILE_ID = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1".freeze
   UPLOADED_FILE_ID = "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2".freeze
   UNKNOWN_FILE_ID = "f3f3f3f3-f3f3-4f3f-8f3f-f3f3f3f3f3f3".freeze
+  DATA_FILE_ID = "f5f5f5f5-f5f5-4f5f-8f5f-f5f5f5f5f5f5".freeze
   GONE_FILE_ID = "f4f4f4f4-f4f4-4f4f-8f4f-f4f4f4f4f4f4".freeze
 
   def fixture(name)
@@ -316,6 +317,17 @@ class ProjectDocProjectionTest < ActiveSupport::TestCase
     assert upload.file_attached?, "the bytes stay where the upload put them"
     assert_not Content.exists?(UNKNOWN_FILE_ID)
     assert_empty @project.reload.projection_issues
+  end
+
+  test "a data file's title is projected, and a file without one keeps what its row has" do
+    @project.files.create!(id: TEXT_FILE_ID, ref: "file_main", title: "Kept", path: "projected-dots/main.js", source: "")
+    ProjectDoc.seed(@project, fixture("projection_records_state"))
+
+    project!
+
+    assert_equal [ "projected-iris", "Projected Iris", "data/iris.csv", "a,b\n" ],
+      Content.find(DATA_FILE_ID).values_at(:ref, :title, :path, :source)
+    assert_equal "Kept", Content.find(TEXT_FILE_ID).title
   end
 
   test "a file tombstone removes the file" do

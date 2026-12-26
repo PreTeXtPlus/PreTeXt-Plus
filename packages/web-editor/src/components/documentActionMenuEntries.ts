@@ -40,6 +40,8 @@ export interface DocumentActionEntriesArgs {
   hideAssets?: boolean;
   onOpenSnippets?: () => void;
   hideSnippets?: boolean;
+  /** Data files are listed with the snippets, and hidden with them. */
+  onOpenDataFiles?: () => void;
   onOpenExercises?: () => void;
   onOpenInteractives?: () => void;
   hideExercises?: boolean;
@@ -48,7 +50,7 @@ export interface DocumentActionEntriesArgs {
 
 /**
  * The document-level actions — Format PreTeXt, Import, Clean up LaTeX, Edit
- * Macros/Preamble, Assets, Snippets, Exercises, Display Full Source — as opposed to the
+ * Macros/Preamble, Assets, Snippets, Exercises, Data Files, Display Full Source — as opposed to the
  * generic Monaco commands (Go to Line, Toggle Comment, …). Shared between
  * `CodeEditorMenu`'s Tools menu and `TopBar`'s File menu so the two can never
  * drift apart.
@@ -67,6 +69,7 @@ export function buildDocumentActionEntries({
   hideAssets,
   onOpenSnippets,
   hideSnippets,
+  onOpenDataFiles,
   onOpenExercises,
   onOpenInteractives,
   hideExercises,
@@ -151,6 +154,15 @@ export function buildDocumentActionEntries({
         label: "New Interactive…",
         title: "Add an interactive to the project: a script of yours, or a Doenet activity",
         onSelect: onOpenInteractives,
+      });
+    }
+    if (onOpenDataFiles && !hideSnippets) {
+      entries.push({
+        kind: "item",
+        key: "data-files",
+        label: "New Data File…",
+        title: "Add a spreadsheet or other file for readers to download",
+        onSelect: onOpenDataFiles,
       });
     }
   }

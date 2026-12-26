@@ -368,6 +368,7 @@ export const makeFileEntry = (file: ProjectFile): Y.Map<unknown> => {
 /** Write a file's fields onto an entry. See {@link applyAssetFields}. */
 export const applyFileFields = (entry: Y.Map<unknown>, file: ProjectFile): void => {
   applyField(entry, "ref", file.ref);
+  applyField(entry, "title", file.title);
   applyField(entry, "path", file.path);
   applyField(entry, "binary", file.binary);
   applyField(entry, "url", file.url);
@@ -456,6 +457,7 @@ export const exerciseEntryToSnapshot = (
 export const fileEntryToSnapshot = (id: string, entry: Y.Map<unknown>): CollabFileSnapshot => ({
   id,
   ref: String(entry.get("ref") ?? ""),
+  title: entry.get("title") as string | undefined,
   path: String(entry.get("path") ?? ""),
   source: getEntryText(entry)?.toString() ?? "",
   binary: (entry.get("binary") as boolean | undefined) || undefined,

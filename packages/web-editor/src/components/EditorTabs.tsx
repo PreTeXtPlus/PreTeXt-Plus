@@ -3,6 +3,7 @@ import type { OpenItem } from "../store/editorStore";
 import { sameOpenItem } from "../store/editorStore";
 import type { EditorTarget } from "./editorTarget";
 import { KindIcon } from "./EditorTargetBar";
+import { dataFileTitle, isDataFile } from "../dataFiles";
 import { fileName, isInteractive } from "../interactives";
 import { CloseIcon } from "./icons";
 import { divisionDisplayTitle, TYPE_FULL_LABELS } from "./toc/types";
@@ -31,7 +32,7 @@ const editorTabLabel = (target: EditorTarget): string => {
   }
   if (target.kind === "snippet") return target.snippet.title || target.snippet.ref;
   if (target.kind === "exercise") return target.exercise.title || target.exercise.ref;
-  if (target.kind === "file") return fileName(target.file.path);
+  if (target.kind === "file") return isDataFile(target.file) ? dataFileTitle(target.file) : fileName(target.file.path);
   return target.asset.title || target.asset.ref || "Untitled image";
 };
 
@@ -97,6 +98,7 @@ const EditorTabs = ({ tabs, active, onSelect, onClose }: EditorTabsProps) => {
               <KindIcon
                 kind={item.kind}
                 interactive={target.kind === "exercise" && isInteractive(target.exercise)}
+                dataFile={target.kind === "file" && isDataFile(target.file)}
               />
             </span>
             <span

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Asset, Exercise, GeneratorId, Snippet, SnippetSourceFormat } from "../../types/editor";
+import type { Asset, Exercise, GeneratorId, ProjectFile, Snippet, SnippetSourceFormat } from "../../types/editor";
 import { useEditorStore } from "../../store/hooks";
 import type { CreateRequest } from "../../store/editorStore";
 import { KindIcon } from "../EditorTargetBar";
@@ -12,6 +12,7 @@ import NewAssetForm from "./NewAssetForm";
 import NewExerciseForm from "./NewExerciseForm";
 import NewInteractiveForm from "./NewInteractiveForm";
 import { isInteractive, type InteractiveTemplateFile } from "../../interactives";
+import NewDataFileForm, { type NewDataFile } from "./NewDataFileForm";
 import DuplicateForm, { type DuplicateFields } from "./DuplicateForm";
 
 export interface NewItemPaneProps {
@@ -25,6 +26,10 @@ export interface NewItemPaneProps {
   onFetchAssetUrl?: (url: string) => Promise<File>;
   onCreateAuthoredAsset?: (title: string, ref?: string) => Promise<Asset>;
   onCreateGeneratedAsset?: (generator: GeneratorId, title: string, ref?: string) => Promise<Asset>;
+  /** Make a data file — see `NewDataFileForm`. */
+  onCreateDataFile: (file: NewDataFile) => Promise<ProjectFile>;
+  /** Whether the host stores files that are not text. */
+  canUploadFiles: boolean;
   /**
    * A snippet, exercise or asset the host has created for `request`: add it to the
    * project, bind or replace whatever the request names, and open it.
@@ -32,6 +37,8 @@ export interface NewItemPaneProps {
   onSnippetCreated: (snippet: Snippet, request: CreateRequest & { kind: "snippet" }) => void;
   onExerciseCreated: (exercise: Exercise, request: CreateRequest & { kind: "exercise" }) => void;
   onAssetCreated: (asset: Asset, request: CreateRequest & { kind: "asset" }) => void;
+  /** The same for a data file, which `onCreateDataFile` has already added to the project. */
+  onDataFileCreated: (file: ProjectFile, request: CreateRequest & { kind: "file" }) => void;
   /**
    * Make the copy a duplicate request describes — see `DuplicateForm`. Rejects
    * with the host's error.
@@ -67,6 +74,8 @@ const heading = (request: CreateRequest, interactive: boolean): string => {
         : request.resolveRef
           ? "Add missing image"
           : "New image";
+    case "file":
+      return request.resolveRef ? "Add missing data file" : "New data file";
     case "duplicate":
       return `Duplicate ${interactive ? "interactive" : KIND_NAMES[request.of.kind]}`;
   }
@@ -75,7 +84,7 @@ const heading = (request: CreateRequest, interactive: boolean): string => {
 /**
  * What the editor pane shows while the author is creating something (the
  * store's `creating`): in place of the title bar and code editor, a form to
- * initialize the new division, snippet, exercise or asset. Nothing exists until it is
+ * initialize the new division, snippet, exercise, asset or data file. Nothing exists until it is
  * submitted; then the new item opens in the editor. Cancel (or Escape, or
  * opening any item) leaves the project as it was.
  */
@@ -90,6 +99,9 @@ const NewItemPane = ({
   onSnippetCreated,
   onExerciseCreated,
   onAssetCreated,
+  onCreateDataFile,
+  canUploadFiles,
+  onDataFileCreated,
   onDuplicate,
 }: NewItemPaneProps) => {
   const creating = useEditorStore((s) => s.creating);
@@ -113,6 +125,8 @@ const NewItemPane = ({
   const removeExerciseRefFromDocument = useEditorStore(
     (s) => s.removeExerciseRefFromDocument,
   );
+
+  const removeFileRefFromDocument = useEditorStore((s) => s.removeFileRefFromDocument);
 
   // While the form waits on the host, Cancel would only pretend: the request
   // can't be called back. So Escape and ✕ wait too (the forms disable their
@@ -149,6 +163,7 @@ const NewItemPane = ({
           onClick: () => {
             if (creating.kind === "snippet") removeSnippetRefFromDocument(unlinkedRef);
             else if (creating.kind === "exercise") removeExerciseRefFromDocument(unlinkedRef);
+            else if (creating.kind === "file") removeFileRefFromDocument(unlinkedRef);
             else removeAssetRefFromDocument(unlinkedRef);
             cancelCreate();
           },
@@ -160,7 +175,7 @@ const NewItemPane = ({
   const ref =
     creating.kind === "asset"
       ? (creating.replaceRef ?? creating.resolveRef)
-      : creating.kind === "snippet" || creating.kind === "exercise"
+      : creating.kind === "snippet" || creating.kind === "exercise" || creating.kind === "file"
         ? creating.resolveRef
         : creating.kind === "duplicate"
           ? creating.of.ref
@@ -252,6 +267,26 @@ const NewItemPane = ({
         {removeUnlinked}
       </>
     );
+  } else if (creating.kind === "file") {
+    body = (
+      <>
+        {creating.resolveRef && (
+          <SettingsNote>
+            The document uses a data file <code>{creating.resolveRef}</code>{" "}
+            that doesn't exist yet. Add it here.
+          </SettingsNote>
+        )}
+        <NewDataFileForm
+          resolveRef={creating.resolveRef}
+          canUpload={canUploadFiles}
+          onCreate={onCreateDataFile}
+          onCreated={(file) => onDataFileCreated(file, creating)}
+          onCancel={cancelCreate}
+          onBusyChange={setIsBusy}
+        />
+        {removeUnlinked}
+      </>
+    );
   } else {
     body = (
       <>
@@ -289,6 +324,7 @@ const NewItemPane = ({
         <KindIcon
           kind={creating.kind === "duplicate" ? creating.of.kind : creating.kind}
           interactive={(creating.kind === "exercise" && creating.interactive) || copiesInteractive}
+          dataFile={creating.kind === "file"}
         />
         <span
           data-testid="new-item-heading"
