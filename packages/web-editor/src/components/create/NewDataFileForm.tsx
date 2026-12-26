@@ -146,8 +146,8 @@ const NewDataFileForm = ({
           onChange={handleFile}
         />
         <SettingsNote>
-          Text files such as .csv can be edited here. Anything else, such as a spreadsheet, is kept as it is. Data
-          files are published with your document, so anyone who can read it can get them.
+          Text files such as .csv can be edited here and read by programs. Anything else, such as a spreadsheet, is
+          kept as it is. Data files are published with your document, so anyone who can read it can get them.
         </SettingsNote>
       </SettingsField>
       <SettingsField label="Title" htmlFor={`${fieldId}-title`}>

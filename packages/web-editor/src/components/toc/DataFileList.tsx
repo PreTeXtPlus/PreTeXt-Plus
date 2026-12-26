@@ -11,7 +11,7 @@ export interface DataFileListProps {
 
 /**
  * The "Data files" group of the explorer's Snippets view: every data file, and
- * every link to one that doesn't exist. Selecting a file opens it, a text file
+ * every one the document names that doesn't exist. Selecting a file opens it, a text file
  * in the code editor; a missing one opens the form that creates it.
  */
 const DataFileList = ({ canCreate }: DataFileListProps) => {
@@ -66,7 +66,7 @@ const DataFileList = ({ canCreate }: DataFileListProps) => {
       </div>
       {rows.length === 0 ? (
         <p className="m-0 pb-2 px-3 text-slate-400 text-[0.78rem]">
-          A spreadsheet or other file for readers to download.
+          A file for readers to download, or for a program to read.
         </p>
       ) : (
         <ul className="list-none m-0 pt-0 px-0 pb-1">

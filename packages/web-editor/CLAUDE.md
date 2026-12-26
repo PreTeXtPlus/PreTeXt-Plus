@@ -563,8 +563,8 @@ are in `docs/interactives-plan.md`.
 A data file is a project file kept in the folder `data/` (`isDataFile`), which is all
 that sets it apart from an interactive's file in the pool, the collab map and the host's
 hooks. The document names it, so its `ref` is an ID the author chose and it has a `title`.
-See `docs/data-files-plan.md` for the why, and for the stages not built (data for programs
-and for PreFigure diagrams).
+See `docs/data-files-plan.md` for the why, and for the stage not built (data for PreFigure
+diagrams).
 
 - **The link**: `<plus:dataurl ref/>`, `\plus{dataurl}{ref}`, `:dataurl{ref="…"}` →
   `<dataurl source="data/…">`, whose text is the placement's `title` (or Markdown `[text]`),
@@ -573,12 +573,23 @@ and for PreFigure diagrams).
   LaTeX's ends the paragraph at a `\plus`), so `convertRecordSource` carries each through
   as a word. Where only blocks may go, `expandRefs` gives it a `<p>` (`needsOwnParagraph`).
   It has no `xml:id`, so it is placed any number of times with no `instance` and is not in
-  `parsePlacements`; `parseDataLinks` finds it.
-- **Every assembly function takes `files` last.** `Editors` passes `linkedFiles`, the data
-  files without their text, so typing in one does not reassemble the project.
-- **Renaming and removing** a file rewrites its links in divisions, snippets and exercises
-  (`rewriteDataLinks`). A path typed by hand is not followed, but counts as use
-  (`buildDataFileView`).
+  `parsePlacements`; `parseDataFileRefs` finds it, and the next one.
+- **Data for a program**: `<plus:datafile ref/>`, a block in every format, → `<datafile
+  xml:id label filename><pre>…</pre></datafile>` with the file's text (`resolveDataText`). It
+  is a placement like an image's, `instance` and all. Never `<pre source>`: the preview draws
+  it empty, and the CLI caches it by the source alone, so an edited csv went unnoticed.
+  `assembleProjectFiles` includes the text from `externalDirectory` when the host names one.
+  An upload resolves to a comment.
+- **`files` is a parameter of every assembly function.** `Editors` passes `dataFiles`, from
+  `createAssemblyFiles`: the data files, with the text of those the document takes text
+  from, as an array that keeps its identity while anything else is typed.
+- **`add-files`** on a `<program>` names the ID of a placement, and a build stops at one the
+  document lacks. `rewriteDataFileRefs` therefore takes a renamed or removed file's ID
+  through placeholders *and* `add-files` (each instance's ID too), in divisions, snippets and
+  exercises; `editorConfigs/dataFileDiagnostics.ts`, published with the placement markers,
+  reports a missing one, and must stay silent when unsure. Scans of a `<program>`'s own
+  attributes need `blankInert(…, { startTags: true })`, which otherwise blanks them.
+- A path typed by hand is not followed by a rename, but counts as use (`buildDataFileView`).
 - **Text or upload** is decided by `dataFileContent`: a text ending, valid UTF-8, no NUL,
   at most 1 MB. An upload opens too (its drawer has the embed code), with
   `UploadedDataFile` in place of the code editor.

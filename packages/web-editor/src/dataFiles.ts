@@ -12,7 +12,7 @@ import type { Exercise, ProjectFile, Snippet, SourceFormat } from "./types/edito
 import type { Division } from "./types/sections";
 import { fileName, filePathInFolder, isTextFilePath } from "./interactives";
 import { normalizeLineEndings } from "./lineEndings";
-import { parseDataLinks } from "./sectionUtils";
+import { parseDataFileRefs, parsePlacements, qualifiedIdentifier, type DataFileTag } from "./sectionUtils";
 
 /** The folder data files are in, with its trailing slash. */
 export const DATA_FOLDER = "data/";
@@ -48,15 +48,15 @@ export async function dataFileContent(file: File): Promise<string | File> {
   return text.includes("\u0000") ? file : normalizeLineEndings(text);
 }
 
-/** Everything in a project a link to a data file may be written in. */
-export interface DataLinkSources {
+/** Everything in a project a data file may be named in. */
+export interface DataFileSources {
   divisions?: readonly Division[];
   snippets?: readonly Snippet[];
   exercises?: readonly Exercise[];
 }
 
 /** One record's text, with what it takes to put it back. */
-export interface DataLinkSource {
+export interface DataFileSource {
   kind: "division" | "snippet" | "exercise";
   ref: string;
   source: string;
@@ -67,7 +67,7 @@ export interface DataLinkSource {
  * The records whose text is markup, in document-pool order. A raw snippet and a
  * Doenet activity are text to the document, so nothing in one is a placeholder.
  */
-export function dataLinkSources({ divisions, snippets, exercises }: DataLinkSources): DataLinkSource[] {
+export function dataFileSources({ divisions, snippets, exercises }: DataFileSources): DataFileSource[] {
   return [
     ...(divisions ?? []).map((d) => ({
       kind: "division" as const, ref: d.xmlId, source: d.source ?? "", sourceFormat: d.sourceFormat,
@@ -85,6 +85,49 @@ export function dataLinkSources({ divisions, snippets, exercises }: DataLinkSour
   ];
 }
 
+/** Every placement of a data file's text for a program: the file, and the instance it names. */
+export function dataTextPlacements(sources: readonly DataFileSource[]): { ref: string; instance?: string }[] {
+  return sources.flatMap(({ source, sourceFormat }) =>
+    source.includes("datafile")
+      ? parsePlacements(source, sourceFormat).filter((p) => p.tag === "datafile")
+      : [],
+  );
+}
+
+/** The ID a placement of a data file's text has in the document, which a program's `add-files` names. */
+export const dataTextId = ({ ref, instance }: { ref: string; instance?: string }): string =>
+  instance ? qualifiedIdentifier(ref, instance) : ref;
+
+/**
+ * A function from the project's files to the data files assembly needs, which
+ * returns the array it returned before for as long as nothing in it changed.
+ * The document takes a file's text only where one of `placed` puts it, so the
+ * others come without theirs, and typing in one, or in an interactive's
+ * script, does not assemble the whole project again.
+ */
+export function createAssemblyFiles(): (
+  files: readonly ProjectFile[] | undefined,
+  placed: ReadonlySet<string>,
+) => ProjectFile[] {
+  let last: ProjectFile[] = [];
+  return (files, placed) => {
+    const next = (files ?? []).filter(isDataFile).map(({ ref, title, path, binary, source }) => ({
+      ref, title, path, binary, source: placed.has(ref) && !binary ? source : "",
+    }));
+    const same =
+      next.length === last.length &&
+      next.every((file, i) => {
+        const was = last[i];
+        return (
+          file.ref === was.ref && file.title === was.title && file.path === was.path &&
+          file.binary === was.binary && file.source === was.source
+        );
+      });
+    if (!same) last = next;
+    return last;
+  };
+}
+
 /** `linked` and `unused` are files the project has; `unlinked` is a ref that names none. */
 export type DataFileStatus = "linked" | "unlinked" | "unused";
 
@@ -93,30 +136,39 @@ export interface DataFileRow {
   file?: ProjectFile;
   /** Whether the document uses it, by a placeholder or by its path. */
   inDocument: boolean;
+  /** What the placeholders naming it do with it, each once. */
+  usedAs: DataFileTag[];
   status: DataFileStatus;
 }
 
 /**
- * The project's data files and every link to one, in a stable order: links in
- * document order, then the files nothing links to. PreTeXt typed by hand names
- * a file by its path (`source="data/budget.xlsx"`), and that counts as use.
+ * The project's data files and every ref that names one, in a stable order:
+ * what the document uses, in document order, then the files it does not.
+ * PreTeXt typed by hand names a file by its path (`source="data/budget.xlsx"`),
+ * and that counts as use.
  */
 export function buildDataFileView(
-  project: DataLinkSources,
+  project: DataFileSources,
   files: readonly ProjectFile[] | undefined,
 ): DataFileRow[] {
   const dataFiles = (files ?? []).filter(isDataFile);
-  const sources = dataLinkSources(project);
-  const linked = new Set(sources.flatMap((s) => parseDataLinks(s.source, s.sourceFormat).map((l) => l.ref)));
+  const sources = dataFileSources(project);
+  const linked = new Map<string, DataFileTag[]>();
+  for (const { source, sourceFormat } of sources) {
+    for (const { ref, tag } of parseDataFileRefs(source, sourceFormat)) {
+      const tags = linked.get(ref) ?? [];
+      linked.set(ref, tags.includes(tag) ? tags : [...tags, tag]);
+    }
+  }
 
-  const rows = Array.from(linked, (ref): DataFileRow => {
+  const rows = Array.from(linked, ([ref, usedAs]): DataFileRow => {
     const file = dataFiles.find((f) => f.ref === ref);
-    return { ref, file, inDocument: true, status: file ? "linked" : "unlinked" };
+    return { ref, file, inDocument: true, usedAs, status: file ? "linked" : "unlinked" };
   });
   for (const file of dataFiles) {
     if (linked.has(file.ref)) continue;
     const inDocument = sources.some((s) => s.source.includes(file.path));
-    rows.push({ ref: file.ref, file, inDocument, status: inDocument ? "linked" : "unused" });
+    rows.push({ ref: file.ref, file, inDocument, usedAs: [], status: inDocument ? "linked" : "unused" });
   }
   return rows;
 }
