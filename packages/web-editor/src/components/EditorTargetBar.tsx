@@ -128,16 +128,14 @@ const EditorTargetBar = ({
   // parses every division's placeholders, so it is redone only when the pools
   // or the open item change — not on every render of the bar.
   const rootXmlId = rootDivision?.xmlId ?? null;
+  const dataFileRow = useMemo(() => {
+    if (target?.kind !== "file" || !isDataFile(target.file)) return undefined;
+    const project = { divisions, snippets: projectSnippets, exercises: projectExercises };
+    return buildDataFileView(project, projectFiles).find((r) => r.ref === target.file.ref);
+  }, [target, divisions, projectSnippets, projectExercises, projectFiles]);
   const notPlaced = useMemo(() => {
     if (!target) return false;
-    if (target.kind === "file") {
-      if (!isDataFile(target.file)) return false;
-      const view = buildDataFileView(
-        { divisions, snippets: projectSnippets, exercises: projectExercises },
-        projectFiles,
-      );
-      return view.some((r) => r.ref === target.file.ref && r.status === "unused");
-    }
+    if (target.kind === "file") return dataFileRow?.status === "unused";
     if (target.kind === "division") {
       return (
         findDivisionPlacement(divisions ?? [], rootXmlId, target.division.xmlId)
@@ -157,7 +155,7 @@ const EditorTargetBar = ({
           (r) => r.ref === target.asset.ref,
         );
     return !!row && !row.inDocument;
-  }, [target, divisions, rootXmlId, projectSnippets, projectExercises, projectAssets, projectFiles]);
+  }, [target, dataFileRow, divisions, rootXmlId, projectSnippets, projectExercises, projectAssets]);
 
   if (!target) return null;
 
@@ -306,6 +304,7 @@ const EditorTargetBar = ({
                 file={target.file}
                 embedFormat={embedFormat}
                 inDocument={!notPlaced}
+                usedAs={dataFileRow?.usedAs}
                 actions={dataFileActions}
               />
             )}

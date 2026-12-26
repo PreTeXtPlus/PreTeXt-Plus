@@ -226,12 +226,11 @@ class SourceAssembler
 
     # What a placeholder naming the file needs. Its contents are not in the
     # document: the archive ships them (ProjectArchiveBuilder).
+    # A data file goes with its text, which a program's `<datafile>` holds. What
+    # an interactive loads is only named by the document, never read into it.
     def file_json(file)
-      {
-        id: file.id,
-        ref: file.ref,
-        title: file.title,
-        path: file.path
-      }
+      json = { id: file.id, ref: file.ref, title: file.title, path: file.path, text: file.text_file? }
+      json[:source] = file.source if file.data_file? && file.text_file?
+      json
     end
 end

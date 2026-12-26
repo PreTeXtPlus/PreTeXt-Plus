@@ -304,10 +304,87 @@ describe("changing a data file", () => {
 
     confirm.mockReturnValue(true);
     await click("Delete file");
-    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Every link to it"));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("taken out everywhere the document uses it"));
     expect(onFileRemove).toHaveBeenCalledWith(expect.objectContaining({ id: "f1" }));
     for (const source of [sources().doc, sources().sn, sources().ex]) expect(source).not.toContain("iris");
     expect(screen.queryByTestId("data-file-row-iris")).toBeNull();
+  });
+});
+
+describe("a data file a program reads", () => {
+  const PROGRAM = '<program interactive="activecode" language="python" add-files="iris, iris-b"><code>open("iris.csv")</code></program>';
+  const reading: Division[] = [
+    { ...divisions[0], source: `<plus:datafile ref="iris" hide="yes"/>\n${PROGRAM}\n<plus:snippet ref="sn"/>` },
+  ];
+  const second: Snippet = { ...snippet, source: '::datafile{ref="iris" instance="b"}' };
+  const renderReading = () =>
+    renderEditors({ divisions: reading, projectSnippets: [second], projectExercises: [], onPreviewRebuild: async () => {} });
+
+  it("opens on the embed code for a program, which can hide the data", () => {
+    renderReading();
+    showSnippets();
+    open("iris");
+    const settings = within(screen.getByTestId("data-file-settings"));
+    expect(field("Use as").value).toBe("datafile");
+    expect(settings.getByTestId("settings-embed-code")).toHaveTextContent('<plus:datafile ref="iris"/>');
+    expect(settings.getByText('add-files="iris"')).toBeInTheDocument();
+    expect(settings.getByText('open("iris.csv")')).toBeInTheDocument();
+
+    fireEvent.click(settings.getByLabelText("Hide the data on web pages"));
+    expect(settings.getByTestId("settings-embed-code")).toHaveTextContent('<plus:datafile ref="iris" hide="yes"/>');
+    type("Use as", "dataurl");
+    expect(settings.getByTestId("settings-embed-code")).toHaveTextContent('<plus:dataurl ref="iris"/>');
+  });
+
+  it("tells a LaTeX author where the program itself can go", () => {
+    const latex: Division[] = [{ ...divisions[0], sourceFormat: "latex", source: "\\plus{datafile}{iris}" }];
+    renderEditors({ divisions: latex, projectSnippets: [], projectExercises: [] });
+    showSnippets();
+    open("iris");
+    expect(screen.getByTestId("settings-embed-code")).toHaveTextContent("\\plus{datafile}{iris}");
+    expect(screen.getByTestId("data-file-settings")).toHaveTextContent("The program itself has to be written in PreTeXt");
+  });
+
+  it("offers no embed code for an upload, and says why", () => {
+    renderReading();
+    showSnippets();
+    open("budget");
+    type("Use as", "datafile");
+    expect(screen.queryByTestId("settings-embed-code")).toBeNull();
+    expect(screen.getByTestId("data-file-settings")).toHaveTextContent("a program can only read a data file kept as text");
+  });
+
+  it("puts its text in the previewed document, as it is typed", () => {
+    renderReading();
+    expect(screen.getByTestId("live-preview")).toHaveTextContent('filename="iris.csv" hide="yes"><pre>a,b </pre></datafile>');
+    showSnippets();
+    open("iris");
+    fireEvent.change(screen.getByTestId("code-editor"), { target: { value: "c,d\n" } });
+    fireEvent.click(screen.getByTestId("explorer-tab-toc"));
+    fireEvent.click(screen.getAllByText("Main")[0]);
+    expect(screen.getByTestId("live-preview")).toHaveTextContent("<pre>c,d </pre></datafile>");
+  });
+
+  it("takes its new ID to the programs that name it, under every instance", async () => {
+    const { sources } = renderReading();
+    showSnippets();
+    open("iris");
+    await commit("ID", "flowers");
+    expect(sources().doc).toContain('<plus:datafile ref="flowers" hide="yes"/>');
+    expect(sources().doc).toContain('add-files="flowers, flowers-b"');
+    expect(sources().sn).toBe('::datafile{ref="flowers" instance="b"}');
+  });
+
+  it("leaves no program naming it once it is deleted", async () => {
+    const { sources } = renderReading();
+    showSnippets();
+    open("iris");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await click("Delete file");
+    expect(sources().doc).not.toContain("add-files");
+    expect(sources().doc).not.toContain("plus:datafile");
+    expect(sources().doc).toContain('<program interactive="activecode" language="python"><code>');
+    expect(sources().sn).toBe("");
   });
 });
 

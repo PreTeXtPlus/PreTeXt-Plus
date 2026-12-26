@@ -1,13 +1,16 @@
+import { useState } from "react";
+import clsx from "clsx";
 import type { ProjectFile, SourceFormat } from "../../types/editor";
 import { dataFilePath, dataFileTitle } from "../../dataFiles";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import { fileName, fileNameProblem, isTextFilePath, sanitizeFileName } from "../../interactives";
-import { dataLinkEmbedCode, sanitizeXmlId } from "../../sectionUtils";
+import { dataFileEmbedCode, sanitizeXmlId, type DataFileTag } from "../../sectionUtils";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { downloadProjectFile } from "../downloadFile";
 import {
   CommitField,
   EmbedCode,
+  FIELD_CONTROL_CLASSES,
   SettingsActions,
   SettingsField,
   SettingsNote,
@@ -18,10 +21,10 @@ import {
 export interface DataFileActions {
   /**
    * Persist an edit to its title, ID or path. `prevRef` is the ID before the
-   * edit, so that links to it follow. Rejects with the host's error.
+   * edit, so that what names it follows. Rejects with the host's error.
    */
   save: (file: ProjectFile, prevRef: string) => Promise<void>;
-  /** Remove it from the project, along with every link to it. */
+  /** Remove it from the project, and from everywhere the document uses it. */
   remove: (file: ProjectFile) => void;
 }
 
@@ -31,17 +34,26 @@ export interface DataFileSettingsProps {
   embedFormat: SourceFormat;
   /** Whether the document uses the file. */
   inDocument: boolean;
+  /** What the document's placeholders do with it. */
+  usedAs?: readonly DataFileTag[];
   actions?: DataFileActions;
 }
 
 /**
  * A data file's settings: its title (the text of a link to it), its ID, its
- * file name, the embed code, and download and removal.
+ * file name, the embed code for a link or for a program, and download and
+ * removal.
  */
-const DataFileSettings = ({ file, embedFormat, inDocument, actions }: DataFileSettingsProps) => {
+const DataFileSettings = ({ file, embedFormat, inDocument, usedAs = [], actions }: DataFileSettingsProps) => {
   const projectFiles = useEditorStore((s) => s.projectFiles);
   const takenRefs = useTakenRefs();
   const name = fileName(file.path);
+  // Opens on what the document does with it, when that is only for a program.
+  const [use, setUse] = useState<DataFileTag>(
+    usedAs.length === 1 && usedAs[0] === "datafile" ? "datafile" : "dataurl",
+  );
+  const [hidden, setHidden] = useState(false);
+  const isForProgram = use === "datafile";
 
   const commitTitle = async (next: string): Promise<void> => {
     const title = next.trim();
@@ -73,7 +85,7 @@ const DataFileSettings = ({ file, embedFormat, inDocument, actions }: DataFileSe
 
   const handleRemove = () => {
     const what = `Delete ${name} from the project?`;
-    if (window.confirm(inDocument ? `${what} Every link to it will also be taken out of the document.` : what)) {
+    if (window.confirm(inDocument ? `${what} It will also be taken out everywhere the document uses it.` : what)) {
       actions?.remove(file);
     }
   };
@@ -113,15 +125,51 @@ const DataFileSettings = ({ file, embedFormat, inDocument, actions }: DataFileSe
           disabled={!actions}
           mono
         />
-        <SettingsNote>The name readers get when they download it.</SettingsNote>
-      </SettingsField>
-      <EmbedCode codeFor={(format) => dataLinkEmbedCode(file.ref, format)} defaultFormat={embedFormat} />
-      {inDocument ? (
-        <SettingsNote>Paste this in a sentence for a link that downloads the file.</SettingsNote>
-      ) : (
-        <SettingsNote tone="warning">
-          This file isn't used in the document yet. Paste its embed code in a sentence for a link that downloads it.
+        <SettingsNote>
+          The name readers get when they download it
+          {file.binary ? "." : ", and the name a program opens it by. If you change it, change it in your programs too."}
         </SettingsNote>
+      </SettingsField>
+      <SettingsField label="Use as" htmlFor="data-file-settings-use">
+        <select
+          id="data-file-settings-use"
+          className={clsx(FIELD_CONTROL_CLASSES, "max-w-[260px]")}
+          value={use}
+          onChange={(e) => setUse(e.target.value as DataFileTag)}
+        >
+          <option value="dataurl">A link to download it</option>
+          <option value="datafile">Data for a program</option>
+        </select>
+      </SettingsField>
+      {isForProgram && file.binary ? (
+        <SettingsNote tone="warning">
+          This file is kept as an upload, and a program can only read a data file kept as text: one with an ending like
+          .csv or .txt, in UTF-8, up to 1 MB. If it came from Excel, save it as "CSV UTF-8" and add that.
+        </SettingsNote>
+      ) : (
+        <>
+          {isForProgram && (
+            <label className="flex items-center gap-1.5 text-[0.78rem] text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+              Hide the data on web pages
+            </label>
+          )}
+          <EmbedCode
+            codeFor={(format) => dataFileEmbedCode(file.ref, format, use, isForProgram && hidden)}
+            defaultFormat={embedFormat}
+          />
+          {!inDocument && <SettingsNote tone="warning">This file isn't used in the document yet.</SettingsNote>}
+          {isForProgram ? (
+            <SettingsNote>
+              Paste this on the same page as the program, on a line of its own. Then add{" "}
+              <code>add-files="{file.ref}"</code> to the <code>{"<program>"}</code>, whose code opens the file by its
+              name, as in <code>open("{name}")</code>.
+              {embedFormat !== "pretext" && " The program itself has to be written in PreTeXt, in a snippet for example."}
+            </SettingsNote>
+          ) : (
+            <SettingsNote>Paste this in a sentence for a link that downloads the file.</SettingsNote>
+          )}
+        </>
       )}
       <SettingsActions actions={buttons} />
     </div>

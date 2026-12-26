@@ -12,8 +12,9 @@
 # because every content does, and is given one if it arrives without.
 #
 # A data file is in the folder `data/`. Its `ref` is the author's, because
-# `<plus:dataurl ref/>` places it, and it has a `title`, the text of that link.
-# See docs/data-files-plan.md.
+# `<plus:dataurl ref/>` links to it and `<plus:datafile ref/>` puts its text in the
+# document for a program, and it has a `title`, the text of that link. See
+# docs/data-files-plan.md.
 #
 # By convention an interactive's own files live in a folder named for it
 # (`<interactive ref>/<name>`). Nothing here enforces that: a path is free, so
@@ -27,6 +28,8 @@ module Content::FileBehavior
   # so no `..`, no hidden file, no absolute path.
   PATH_REGEX = %r{\A[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*\z}
   MAX_PATH_LENGTH = 200
+  # The folder that makes a file a data file.
+  DATA_FOLDER = "data/".freeze
   MAX_UPLOAD_BYTES = 10.megabytes
   MAX_TEXT_BYTES = 1.megabyte
 
@@ -57,6 +60,10 @@ module Content::FileBehavior
   # Whether the file is text kept in `source`, rather than an upload.
   def text_file?
     project_file? && !file_attached?
+  end
+
+  def data_file?
+    project_file? && path.to_s.start_with?(DATA_FOLDER)
   end
 
   def path_extension

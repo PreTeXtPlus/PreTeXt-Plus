@@ -216,6 +216,31 @@ class SourceAssemblerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a data file placed for a program is in the document, and in a download is included from the one copy" do
+    skip_without_bundle
+    @project.files.create!(ref: "budget", path: "data/budget.csv", source: "a,b\n1,<2\n")
+    @project.root_division.update!(source: '<plus:datafile ref="budget" hide="yes"/>', source_format: "pretext")
+    assembler = SourceAssembler.new(@project.reload)
+    files = assembler.files
+
+    datafile = '<datafile xml:id="budget" label="budget" filename="budget.csv" hide="yes"><pre>'
+    assert_includes assembler.call, "#{datafile}a,b\n1,&lt;2\n</pre></datafile>"
+    assert_includes files["main.ptx"], %(#{datafile}<xi:include href="../assets/data/budget.csv" parse="text"/></pre>)
+
+    # Where the archive puts it, processing the include gives the same document.
+    archived = files.transform_keys { |path| "source/#{path}" }.merge("assets/data/budget.csv" => "a,b\n1,<2\n")
+    assert_equal canonical(assembler.call), canonical(xincluded(archived, main: "source/main.ptx"))
+  end
+
+  test "only a data file is sent to the assembler with its text" do
+    @project.files.create!(ref: "budget", path: "data/budget.csv", source: "a,b\n")
+    @project.files.create!(path: "dots/main.js", source: "draw();")
+
+    files = SourceAssembler.new(@project.reload).payload[:files].index_by { |file| file[:path] }
+    assert_equal "a,b\n", files["data/budget.csv"][:source]
+    assert_not files["dots/main.js"].key?(:source)
+  end
+
   test "a one-figure document declares no data directory, since its archive has none" do
     skip_without_bundle
     @project.files.create!(ref: "budget", path: "data/budget.csv", source: "a,b\n")
@@ -306,13 +331,13 @@ class SourceAssemblerTest < ActionDispatch::IntegrationTest
     # assets:precompile runs), so a checkout that has not built it yet still gets
     # a green Ruby suite rather than a wall of failures about a missing file.
     # `files` written to disk and read back through libxml2 with XInclude on.
-    def xincluded(files)
+    def xincluded(files, main: "main.ptx")
       Dir.mktmpdir do |dir|
         files.each do |path, content|
           FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
           File.write(File.join(dir, path), content)
         end
-        main = File.join(dir, "main.ptx")
+        main = File.join(dir, main)
         Nokogiri::XML(File.read(main), main) { |config| config.strict.xinclude }.to_xml
       end
     end

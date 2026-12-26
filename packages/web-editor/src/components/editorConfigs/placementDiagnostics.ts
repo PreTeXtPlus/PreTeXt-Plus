@@ -1,5 +1,5 @@
 /**
- * Checks that every placement of an image or snippet keeps its identifiers
+ * Checks that every placement of a record keeps its identifiers
  * unique, and offers to name the ones that don't.
  *
  * A record placed more than once would put its `@label`s and `@xml:id`s in the
@@ -23,7 +23,7 @@ import {
   qualifiedIdentifier,
   type PlacementTag,
 } from "../../sectionUtils";
-import type { SourceFormat } from "../../types/editor";
+import type { ProjectFile, SourceFormat } from "../../types/editor";
 
 export const PLACEMENT_MARKER_OWNER = "pretext-placements";
 /** Set on each marker, which is how the quick fix recognises its own. */
@@ -53,6 +53,9 @@ export interface PlacementCheckInput {
   elsewhere: readonly PlacementUse[];
   /** Every ref in the project, which a qualified identifier must not collide with. */
   knownRefs: ReadonlySet<string>;
+  /** The project's data files, and every identifier written outside the open buffer (see `dataFileDiagnostics.ts`). */
+  dataFiles?: readonly ProjectFile[];
+  idsElsewhere?: ReadonlySet<string>;
 }
 
 export interface PlacementProblem {
@@ -76,6 +79,7 @@ const INSTANCE_NAME = /^[A-Za-z0-9_-]+$/;
 const KIND_NAME: Record<PlacementTag, string> = {
   image: "image",
   snippet: "snippet",
+  datafile: "data file",
   exercise: "exercise",
   project: "exercise",
   activity: "exercise",

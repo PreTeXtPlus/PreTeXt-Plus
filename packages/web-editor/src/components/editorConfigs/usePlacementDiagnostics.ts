@@ -1,6 +1,7 @@
 /**
- * Keeps the open buffer's placement markers (see `placementDiagnostics.ts`) in
- * step with its text, and offers the quick fix that names a placement.
+ * Keeps the open buffer's placement markers (see `placementDiagnostics.ts` and
+ * `dataFileDiagnostics.ts`) in step with its text, and offers the quick fix that
+ * names a placement.
  *
  * Unlike the schema linter this reads the model's live text, not the
  * assembled document: the check is a scan of placeholders, cheap enough to run
@@ -16,6 +17,7 @@ import {
   placementMarkers,
   type PlacementCheckInput,
 } from "./placementDiagnostics";
+import { findDataFileProblems } from "./dataFileDiagnostics";
 
 /** How long typing must settle before the placeholders are re-scanned. */
 const DEBOUNCE_MS = 250;
@@ -42,7 +44,8 @@ export function usePlacementDiagnostics(
 
     const publish = () => {
       if (model.isDisposed?.()) return;
-      const problems = input ? findPlacementProblems(model.getValue(), input) : [];
+      const text = model.getValue();
+      const problems = input ? [...findPlacementProblems(text, input), ...findDataFileProblems(text, input)] : [];
       monaco.editor.setModelMarkers(model, PLACEMENT_MARKER_OWNER, placementMarkers(monaco, model, problems));
     };
     publish();

@@ -47,7 +47,8 @@ export type {
   DivisionTreeNode,
   DivisionRefEntry,
   TreeOptions,
-  DataLinkSpan,
+  DataFileRefSpan,
+  DataFileTag,
   DivisionSourceSplit,
   DivisionSplitFallback,
 } from "./sectionUtils";
@@ -107,10 +108,10 @@ export {
   EXERCISE_PLACEMENT_TAGS,
   EXERCISE_WRAPPER_TAGS,
   isExercisePlacementTag,
-  parseDataLinks,
-  renameDataLinkRef,
-  removeDataLinkRef,
-  dataLinkEmbedCode,
+  parseDataFileRefs,
+  renameDataFileRef,
+  removeDataFileRef,
+  dataFileEmbedCode,
 } from "./sectionUtils";
 export type { ExercisePlacementTag } from "./sectionUtils";
 // An import's pictures, as the project's assets.
@@ -125,7 +126,7 @@ export type {
 } from "./importAssets";
 // Data files: a project file in `data/`, which the document links to (see docs/data-files-plan.md).
 export { DATA_FOLDER, isDataFile, buildDataFileView } from "./dataFiles";
-export type { DataFileRow, DataFileStatus, DataLinkSources } from "./dataFiles";
+export type { DataFileRow, DataFileStatus, DataFileSources } from "./dataFiles";
 // Doenet activities: an exercise written in DoenetML (see docs/doenet-plan.md).
 export {
   DEFAULT_DOENETML_VERSION,

@@ -640,6 +640,8 @@ export function archiveDocinfo(state) {
  * a file per placed division and per Doenet activity, joined by `xi:include`
  * (see `assembleProjectFiles` in the web-editor). Paths are relative to the
  * source directory. A project with no root division is one empty `main.ptx`.
+ * A data file a program reads is included from the archive's own copy of it, so
+ * an author who edits that file has edited the document.
  *
  * @param {RailsProjectJson} json
  * @returns {{ path: string, content: string }[]}
@@ -656,6 +658,7 @@ export function assembleProjectJsonFiles(json) {
     state.projectSnippets.map(toEditorSnippet),
     state.projectExercises.map(toEditorExercise),
     state.projectFiles.map(toEditorFile),
+    ARCHIVE_EXTERNAL_DIRECTORY,
   );
 }
 

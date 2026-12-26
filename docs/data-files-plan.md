@@ -4,8 +4,8 @@ Plan for letting an author use a data file in a document: a spreadsheet readers
 download, a csv a program reads, a dataset a PreFigure diagram plots. PreTeXt allows each
 to be a file beside the source or text typed into it, and this covers both.
 
-**Status:** Stage 1 (files, their panel, and download links) is built, 2026-12-26.
-Stages 2 and 3 are planned and not started.
+**Status:** Stages 1 (files, their panel, and download links) and 2 (data for programs)
+are built, 2026-12-26. Stage 3 is planned and not started.
 
 ## The model
 
@@ -77,6 +77,22 @@ of `<datafile>` and the diagram all found their file.
 - **A PDF links to the website.** `<dataurl source>` becomes the publication file's base
   URL followed by the path, so with no base URL set the link in a PDF goes nowhere.
 
+How a program finds its data (checked 2026-12-26 with CLI 2.60.0, running activecode
+Python in a browser):
+
+- **On an ordinary website a program finds a file only on its own page**, by file name, and
+  with or without `add-files`. When it is not there, the page asks Runestone's server for
+  it, which is how a book hosted there finds one from another page. (The request was seen;
+  it has not been tried on Runestone.)
+- **An `add-files` ID that nothing in the document has stops the build.**
+- **`<pre source>` goes stale.** The CLI reads the file once and keeps what it read until
+  the *source* changes, so a csv edited in a downloaded project was ignored by the next
+  build. The live preview draws the element empty.
+- **Text in the document is tidied**: PreTeXt takes off blank lines at either end and any
+  indentation every line shares. A csv is unaffected. 20,000 rows built without trouble.
+- **A PDF shows the first 20 rows and 60 columns**, `hide` or not (`rows` and `cols` change
+  that). Read from the stylesheet, not checked in a PDF.
+
 ### Where the guide is out of date
 
 Worth reporting upstream; none of it changes this plan.
@@ -107,7 +123,11 @@ Worth reporting upstream; none of it changes this plan.
    project holding such an interactive.
 4. **A text file that is not UTF-8, or is over 1 MB, is stored as an upload.** Reading it
    as text would corrupt the first and be refused for the second. It can still be linked,
-   but not edited here, nor used by a program (Stage 2).
+   but not edited here, nor used by a program.
+5. **2026-12-26: a program's data is written into the document**, not named with
+   `<pre source>`, for the reasons above. A downloaded project includes it from the one
+   copy in `assets/data/` with `xi:include`, so editing that file changes the link, the
+   program and (Stage 3) the diagram together.
 
 ## Stage 1: files, panel, download links
 
@@ -145,17 +165,28 @@ directory as above.
 
 ## Stage 2: data for programs
 
-- `<plus:datafile ref/>` as in the table, for text files. Where the author wants the file
-  used but not shown, that is PreTeXt's own `@hide`, which passes through from the
-  placeholder like any attribute, as do `@rows` and `@cols`.
-- `parsePlacements` gains the tag: a `<datafile>` has an `xml:id`, so one placed twice
-  needs an `instance` name, as an image does.
-- The drawer of a data file offers this embed code beside the link's, with the
-  `add-files` a program needs.
-- An upload is refused here: PreTeXt can hold an image in a `<datafile>`, but not a
-  spreadsheet.
-- The preview already draws `<datafile><pre>` with its text inline (files of up to 50,000
-  rows were fine). It draws `<pre source>` empty, so the inline form is the one to emit.
+**The placeholder.** `<plus:datafile ref/>` works in all three formats, as a block. Where
+the author wants the file used but not shown, that is PreTeXt's own `@hide`, which passes
+through from the placeholder like any attribute, as do `@rows` and `@cols`. A `<datafile>`
+has an `xml:id`, so one placed twice needs an `instance` name, as an image does, and
+programs on two pages need the file placed on both. The program itself can only be written
+in PreTeXt, since neither converter can write its attributes: a LaTeX or Markdown author
+puts it in a PreTeXt snippet.
+
+**The drawer.** "Use as" switches the embed code between a link and data for a program,
+which can be hidden, and says what to add to the program. For an upload it says why a
+program cannot read it: PreTeXt can hold an image in a `<datafile>`, but not a spreadsheet.
+
+**`add-files` is kept right.** Renaming a data file's ID, or deleting it, changes the
+`add-files` of every program that names it, under each instance. The code editor marks an
+ID that the document does not have as an error, since a build would stop there, and says
+what to write instead. Where it cannot be sure, it says nothing.
+
+**Preview.** Programs run in the live preview, and read the file as it is in the editor. An
+857 KB csv made a render take 1.4 seconds, off the main thread.
+
+**Builds.** The assembler is sent the text of data files. Both forms of the archive were
+built and their programs run.
 
 ## Stage 3: data for diagrams
 
@@ -179,8 +210,11 @@ directory as above.
 
 ## Not done
 
-- Renaming a file does not rewrite a path typed by hand (`source="data/old.csv"`). A
-  placeholder names the ID, so it is unaffected.
+- Renaming a file does not rewrite a path typed by hand (`source="data/old.csv"`), nor the
+  name a program opens (`open("old.csv")`). A placeholder names the ID, so it is unaffected.
+- Telling an author that a program and its data are on different pages. Which divisions
+  share a page is an output's setting, so the drawer only says to keep them together.
+- Checking `add-files` in an exercise made in the exercise designer.
 - Duplicating a data file.
 - Replacing an upload in place. Delete it, and create the new one under the same ID.
 - A table view of a csv.

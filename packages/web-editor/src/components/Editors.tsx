@@ -104,10 +104,11 @@ import {
   removeAssetRef,
   renameSnippetRef,
   renameExerciseRef,
-  renameDataLinkRef,
+  renameDataFileRef,
+  rewriteProgramFileRefs,
   removeSnippetRef,
   removeExerciseRef,
-  removeDataLinkRef,
+  removeDataFileRef,
   normalizeDivisionsOnLoad,
   isRootDivisionType,
   findDivisionParent,
@@ -137,7 +138,14 @@ import {
   uniqueFilePath,
   type InteractiveTemplateFile,
 } from "../interactives";
-import { dataFilePath, dataLinkSources, isDataFile } from "../dataFiles";
+import {
+  createAssemblyFiles,
+  dataFilePath,
+  dataFileSources,
+  dataTextId,
+  dataTextPlacements,
+  isDataFile,
+} from "../dataFiles";
 import { newRecordId } from "../recordId";
 import { normalizeLineEndings } from "../lineEndings";
 import { projectRefs } from "../idRules";
@@ -160,6 +168,7 @@ import { CollabBridge } from "../collab/bridge";
 import type { CollabSession } from "../collab/types";
 import PresenceAvatars from "../collab/PresenceAvatars";
 import { placementUses, type PlacementCheckInput } from "./editorConfigs/placementDiagnostics";
+import { writtenIds } from "./editorConfigs/dataFileDiagnostics";
 import type { DivisionRefCheckInput } from "./editorConfigs/divisionRefDiagnostics";
 import type { InteractiveCheckInput } from "./editorConfigs/interactiveDiagnostics";
 import { generatedImageResolver } from "../generators/previewImages";
@@ -1970,30 +1979,38 @@ const EditorsInner = (props: EditorsInnerProps) => {
 
   // ── Data files (see `src/dataFiles.ts`) ───────────────────────────────────
   /**
-   * Rewrite every link to a data file, wherever one may be written: in a
-   * division, a snippet or an exercise. Starts from what the author has
-   * typed, as every rewrite of a source must (see `settledDivisions`).
+   * Follow a data file's new ID, or its removal (`newRef` null), wherever the
+   * document may name it: in the placeholders of a division, a snippet or an
+   * exercise, and in the `add-files` of a program, which names the ID of a
+   * placement. Starts from what the author has typed, as every rewrite of a
+   * source must (see `settledDivisions`).
    */
-  const rewriteDataLinks = (rewrite: (source: string, sourceFormat: SourceFormat) => string) => {
+  const rewriteDataFileRefs = (oldRef: string, newRef: string | null) => {
+    if (oldRef === newRef) return;
     settledDivisions();
     const state = storeApi.getState();
-    const sources = dataLinkSources({
+    const sources = dataFileSources({
       divisions: state.divisions,
       snippets: state.projectSnippets,
       exercises: state.projectExercises,
     });
+    const ids = new Map<string, string | null>([[oldRef, newRef]]);
+    for (const placement of dataTextPlacements(sources)) {
+      if (placement.ref === oldRef) {
+        ids.set(dataTextId(placement), newRef && dataTextId({ ...placement, ref: newRef }));
+      }
+    }
+    const renameId = (id: string) => ids.get(id) ?? (ids.has(id) ? null : id);
     for (const { kind, ref, source, sourceFormat } of sources) {
-      const next = rewrite(source, sourceFormat);
+      const placeholders =
+        newRef === null ? removeDataFileRef(source, oldRef) : renameDataFileRef(source, oldRef, newRef);
+      const next = sourceFormat === "pretext" ? rewriteProgramFileRefs(placeholders, renameId) : placeholders;
       if (next === source) continue;
       if (kind === "division") emitContentChange(ref, next, sourceFormat);
       else applyRecordSourceChange(kind, ref, next);
     }
   };
-  const renameDataLinksEverywhere = (oldRef: string, newRef: string) => {
-    if (oldRef !== newRef) rewriteDataLinks((source) => renameDataLinkRef(source, oldRef, newRef));
-  };
-  const removeDataLinksEverywhere = (ref: string) =>
-    rewriteDataLinks((source) => removeDataLinkRef(source, ref));
+  const removeDataFileRefs = (ref: string) => rewriteDataFileRefs(ref, null);
 
   const createDataFile = ({ ref, title, name, content }: NewDataFile) =>
     createFile(dataFilePath(name), content, { ref, title });
@@ -2007,7 +2024,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
 
   const removeDataFile = (file: ProjectFile) =>
     collabTransact(() => {
-      removeDataLinksEverywhere(file.ref);
+      removeDataFileRefs(file.ref);
       handleFileRemove(file);
     });
 
@@ -2094,7 +2111,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
 
   const handleDataFileCreated = (file: ProjectFile, request: CreateRequest & { kind: "file" }) => {
     if (!isCurrentRequest(request)) return;
-    if (request.resolveRef) renameDataLinksEverywhere(request.resolveRef, file.ref);
+    if (request.resolveRef) rewriteDataFileRefs(request.resolveRef, file.ref);
     openFile(file.ref);
     // Its embed code is what the author needs next.
     setSettingsDrawerOpen(true);
@@ -2319,7 +2336,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       update: updateFileInPool,
       rename: renameFileInPool,
       // Only a data file is named in the document, and only it is ever renamed.
-      renameRefs: renameDataLinksEverywhere,
+      renameRefs: rewriteDataFileRefs,
       persist: props.onFileUpdate,
       mirror: (file, prevRef) => bridge?.localFileUpdate(file, prevRef),
     },
@@ -2448,7 +2465,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       exerciseRemove: handleExerciseRemove,
       exerciseRefRemove: removeExerciseRefEverywhere,
       fileRemove: (file) => void removeFile(file),
-      fileRefRemove: removeDataLinksEverywhere,
+      fileRefRemove: removeDataFileRefs,
       insertContentAtCursor: (content) =>
         codeEditorRef.current?.insertAtCursor(content),
       flushPendingEdit: () => codeEditorRef.current?.flushPendingChange(),
@@ -2691,13 +2708,19 @@ const EditorsInner = (props: EditorsInnerProps) => {
   // store's authoritative buffer.
   const effectiveDocinfo = useCommonDocinfo ? commonDocinfo : docinfo;
 
-  // The files a link may name. All assembly reads of one is its ref, title and
-  // path, so this keeps its identity while a file's text is typed: otherwise
-  // every keystroke in one would assemble the whole project again.
-  const linkedFilesKey = JSON.stringify(
-    (projectFiles ?? []).filter(isDataFile).map(({ ref, title, path }) => ({ ref, title, path, source: "" })),
+  // The data files the document may name, with the text of those whose text it
+  // takes: an array that stays the same while anything else is typed.
+  const placedDataText = useMemo(
+    () =>
+      new Set(
+        dataTextPlacements(
+          dataFileSources({ divisions, snippets: projectSnippets, exercises: projectExercises }),
+        ).map((p) => p.ref),
+      ),
+    [divisions, projectSnippets, projectExercises],
   );
-  const linkedFiles = useMemo(() => JSON.parse(linkedFilesKey) as ProjectFile[], [linkedFilesKey]);
+  const [assemblyFiles] = useState(createAssemblyFiles);
+  const dataFiles = assemblyFiles(projectFiles, placedDataText);
 
   // The full assembled PreTeXt source for the whole project — every division
   // resolved and `<plus:* ref="..."/>` placeholder expanded, wrapped in the
@@ -2715,7 +2738,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         language,
         projectSnippets ?? [],
         projectExercises ?? [],
-        linkedFiles,
+        dataFiles,
       );
     } catch (error) {
       return `<!-- Unable to assemble document source: ${
@@ -2730,7 +2753,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
     projectAssets,
     projectSnippets,
     projectExercises,
-    linkedFiles,
+    dataFiles,
     language,
   ]);
 
@@ -2755,10 +2778,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
             projectAssets,
             projectSnippets,
             projectExercises,
-            linkedFiles,
+            dataFiles,
           )
         : undefined,
-    [activeDivision, divisions, projectAssets, projectSnippets, projectExercises, linkedFiles],
+    [activeDivision, divisions, projectAssets, projectSnippets, projectExercises, dataFiles],
   );
 
   // The root division's own tag wins over `props.projectType`: the source is
@@ -2835,7 +2858,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         language,
         projectSnippets ?? [],
         projectExercises ?? [],
-        linkedFiles,
+        dataFiles,
       );
     } catch {
       // A malformed sibling division must not take the preview down with it;
@@ -2852,7 +2875,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
     projectAssets,
     projectSnippets,
     projectExercises,
-    linkedFiles,
+    dataFiles,
     language,
   ]);
 
@@ -2903,7 +2926,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       ...(projectSnippets ?? []).map((sn): [string, string] => [sn.ref, "a snippet"]),
       ...(projectExercises ?? []).map((ex): [string, string] => [ex.ref, "an exercise"]),
       ...(projectAssets ?? []).flatMap((a): [string, string][] => (a.ref ? [[a.ref, "an asset"]] : [])),
-      ...linkedFiles.map((f): [string, string] => [f.ref, "a data file"]),
+      ...dataFiles.map((f): [string, string] => [f.ref, "a data file"]),
     ]);
     return {
       sourceFormat: editorTarget.division.sourceFormat,
@@ -2911,7 +2934,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       otherRefs,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editorTarget?.kind, editorTarget?.kind === "division" ? editorTarget.division.sourceFormat : null, divisions, projectSnippets, projectExercises, projectAssets, linkedFiles]);
+  }, [editorTarget?.kind, editorTarget?.kind === "division" ? editorTarget.division.sourceFormat : null, divisions, projectSnippets, projectExercises, projectAssets, dataFiles]);
   const interactiveCheck = useMemo(
     (): InteractiveCheckInput => ({ hasStaticOutput: props.hasStaticOutput === true }),
     [props.hasStaticOutput],
@@ -2938,10 +2961,22 @@ const EditorsInner = (props: EditorsInnerProps) => {
       ...(projectSnippets ?? []).map((sn) => sn.ref),
       ...(projectExercises ?? []).map((ex) => ex.ref),
       ...(projectAssets ?? []).flatMap((a) => (a.ref ? [a.ref] : [])),
+      ...dataFiles.map((f) => f.ref),
     ]);
-    return { sourceFormat: placementTarget.format, recordRef: placementTarget.ref, elsewhere, knownRefs };
+    // What a program's `add-files` may name: a division, an exercise, or
+    // anything given an ID in a source.
+    const idsElsewhere = new Set<string>([
+      ...divisions.map((d) => d.xmlId),
+      ...(projectExercises ?? []).map((ex) => ex.ref),
+      ...dataFileSources({ divisions, snippets: projectSnippets, exercises: projectExercises })
+        .filter((s) => !(s.kind === placementTarget.kind && s.ref === placementTarget.ref))
+        .flatMap((s) => writtenIds(s.source, s.sourceFormat)),
+    ]);
+    return {
+      sourceFormat: placementTarget.format, recordRef: placementTarget.ref, elsewhere, knownRefs, dataFiles, idsElsewhere,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placementTarget?.kind, placementTarget?.ref, placementTarget?.format, divisions, projectSnippets, projectExercises, projectAssets]);
+  }, [placementTarget?.kind, placementTarget?.ref, placementTarget?.format, divisions, projectSnippets, projectExercises, projectAssets, dataFiles]);
 
   // A snippet previews on its own: resolved as an embed of it would be, inside
   // a plain article (see `assembleSnippetPreviewSource`). Only while the
@@ -2960,7 +2995,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
             effectiveDocinfo,
             language,
             projectExercises ?? [],
-            linkedFiles,
+            dataFiles,
           )
         : undefined,
     [
@@ -2970,7 +3005,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       projectSnippets,
       projectAssets,
       projectExercises,
-      linkedFiles,
+      dataFiles,
       effectiveDocinfo,
       language,
     ],
@@ -3008,7 +3043,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
               snippets: projectSnippets ?? [],
               assets: projectAssets ?? [],
               exercises: projectExercises ?? [],
-              files: linkedFiles,
+              files: dataFiles,
             },
             effectiveDocinfo,
             language,
@@ -3022,7 +3057,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
       projectSnippets,
       projectAssets,
       projectExercises,
-      linkedFiles,
+      dataFiles,
       effectiveDocinfo,
       language,
     ],

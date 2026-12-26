@@ -1123,17 +1123,24 @@ const COMMENT_SOURCES: Record<SourceFormat, string> = {
  * `comments: false` is for rewrites that must reach a commented-out placeholder
  * too — a renamed division's ref (see {@link renameDivisionRef}), since the
  * author means to uncomment it later and it should still resolve then.
+ *
+ * `startTags: true` keeps the start tag of each PreTeXt element blanked for its
+ * contents, for a scan that reads those tags: a `<program>`'s own attributes are
+ * markup, whatever it holds.
  */
 export function blankInert(
   content: string,
   sourceFormat: SourceFormat,
-  { comments = true }: { comments?: boolean } = {},
+  { comments = true, startTags = false }: { comments?: boolean; startTags?: boolean } = {},
 ): string {
   const sources = [...VERBATIM_SOURCES[sourceFormat]];
   if (comments) sources.push(COMMENT_SOURCES[sourceFormat]);
   if (sources.length === 0) return content;
   const re = new RegExp(sources.join("|"), "g");
-  return content.replace(re, (match) => match.replace(/[^\n]/g, " "));
+  return content.replace(re, (match) => {
+    const kept = startTags && sourceFormat === "pretext" ? (/^<[a-z][^>]*>/.exec(match)?.[0] ?? "") : "";
+    return kept + match.slice(kept.length).replace(/[^\n]/g, " ");
+  });
 }
 
 /**
@@ -1461,8 +1468,22 @@ const EXERCISE_TAG_PATTERN = `(?:${EXERCISE_PLACEMENT_TAGS.join("|")})`;
 const DATA_LINK_TAG = "dataurl";
 
 /**
+ * The placeholder tag that puts a data file's text in the document for a
+ * program to read, as a `<datafile>`. A block, placed like an image or a
+ * snippet: its `<datafile>` has an `xml:id`, so a second one names an
+ * `instance`.
+ */
+const DATA_TEXT_TAG = "datafile";
+
+/** What a placeholder naming a data file does with it. */
+export const DATA_FILE_TAGS = [DATA_LINK_TAG, DATA_TEXT_TAG] as const;
+
+export type DataFileTag = (typeof DATA_FILE_TAGS)[number];
+
+/**
  * The tag — or a non-capturing alternation of tags — a record-ref helper
- * matches: `snippet`, every tag that places an exercise, or `dataurl`.
+ * matches: `snippet`, every tag that places an exercise, or one of
+ * {@link DATA_FILE_TAGS}.
  */
 type RecordRefTagPattern = string;
 
@@ -1529,7 +1550,7 @@ function removeRecordRef(tag: RecordRefTagPattern, content: string, ref: string)
 }
 
 function recordEmbedCode(
-  tag: "snippet" | typeof DATA_LINK_TAG | ExercisePlacementTag,
+  tag: "snippet" | DataFileTag | ExercisePlacementTag,
   ref: string,
   sourceFormat: SourceFormat,
 ): string {
@@ -1664,8 +1685,9 @@ export function exerciseEmbedCode(
   return recordEmbedCode(tag, ref, sourceFormat);
 }
 
-/** One `<plus:dataurl ref="..."/>` placeholder: the data file it links to, and where it is. */
-export interface DataLinkSpan {
+/** One placeholder naming a data file: the file, what it does with it, and where it is. */
+export interface DataFileRefSpan {
+  tag: DataFileTag;
   ref: string;
   /** Offset and length of the placeholder's text in the source. */
   index: number;
@@ -1673,36 +1695,96 @@ export interface DataLinkSpan {
 }
 
 /**
- * Every link to a data file in `content`, in document order: the PreTeXt
- * (`<plus:dataurl ref="..."/>`), Markdown (`:dataurl{ref="..."}`) or LaTeX
- * (`\plus{dataurl}{...}`) form, ignoring examples in verbatim spans.
+ * Every placeholder in `content` that names a data file, in document order: the
+ * PreTeXt (`<plus:dataurl ref="..."/>`), Markdown (`:dataurl{ref="..."}`,
+ * `::datafile{ref="..."}`) or LaTeX (`\plus{dataurl}{...}`) form of either of
+ * {@link DATA_FILE_TAGS}, ignoring examples in verbatim spans.
  */
-export function parseDataLinks(content: string, sourceFormat: SourceFormat): DataLinkSpan[] {
-  const source: Record<SourceFormat, string> = {
-    pretext: `<plus:${DATA_LINK_TAG}\\b[^>]*\\bref="([^"]+)"[^>]*>`,
-    markdown: `${markdownDirective(DATA_LINK_TAG)}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
-    latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${DATA_LINK_TAG}\\}\\{([^}]+)\\}`,
-  };
-  return Array.from(blankInert(content, sourceFormat).matchAll(new RegExp(source[sourceFormat], "g")), (m) => ({
-    ref: m[1],
-    index: m.index,
-    length: m[0].length,
-  }));
+export function parseDataFileRefs(content: string, sourceFormat: SourceFormat): DataFileRefSpan[] {
+  const scanned = blankInert(content, sourceFormat);
+  return DATA_FILE_TAGS.flatMap((tag) => {
+    const source: Record<SourceFormat, string> = {
+      pretext: `<plus:${tag}\\b[^>]*\\bref="([^"]+)"[^>]*>`,
+      markdown: `${markdownDirective(tag)}(?:\\[[^\\]]*\\])?\\{[^}]*\\bref="([^"]+)"[^}]*\\}`,
+      latex: `\\\\plus(?:\\[[^\\]]*\\])?\\{${tag}\\}\\{([^}]+)\\}`,
+    };
+    return Array.from(scanned.matchAll(new RegExp(source[sourceFormat], "g")), (m) => ({
+      tag,
+      ref: m[1],
+      index: m.index,
+      length: m[0].length,
+    }));
+  }).sort((a, b) => a.index - b.index);
 }
 
-/** {@link renameSnippetRef}, for links to a data file. */
-export function renameDataLinkRef(content: string, oldRef: string, newRef: string): string {
-  return renameRecordRef(DATA_LINK_TAG, content, oldRef, newRef);
+/** {@link renameSnippetRef}, for every placeholder naming a data file. */
+export function renameDataFileRef(content: string, oldRef: string, newRef: string): string {
+  return DATA_FILE_TAGS.reduce((text, tag) => renameRecordRef(tag, text, oldRef, newRef), content);
 }
 
-/** {@link removeSnippetRef}, for links to a data file. */
-export function removeDataLinkRef(content: string, ref: string): string {
-  return removeRecordRef(DATA_LINK_TAG, content, ref);
+/** {@link removeSnippetRef}, for every placeholder naming a data file. */
+export function removeDataFileRef(content: string, ref: string): string {
+  return DATA_FILE_TAGS.reduce((text, tag) => removeRecordRef(tag, text, ref), content);
 }
 
-/** {@link snippetEmbedCode}, for the link readers download a data file by. */
-export function dataLinkEmbedCode(ref: string, sourceFormat: SourceFormat = "pretext"): string {
-  return recordEmbedCode(DATA_LINK_TAG, ref, sourceFormat);
+/**
+ * {@link snippetEmbedCode}, for a data file: the link readers download it by, or
+ * with `datafile` its text for a program, which `hide` keeps off a web page.
+ */
+export function dataFileEmbedCode(
+  ref: string,
+  sourceFormat: SourceFormat = "pretext",
+  tag: DataFileTag = DATA_LINK_TAG,
+  hide = false,
+): string {
+  const code = recordEmbedCode(tag, ref, sourceFormat);
+  if (!hide) return code;
+  if (sourceFormat === "markdown") return code.replace(/\}$/, ' hide="yes"}');
+  if (sourceFormat === "latex") return code.replace(/^\\plus/, "\\plus[hide=yes]");
+  return code.replace(/\/>$/, ' hide="yes"/>');
+}
+
+// ---------------------------------------------------------------------------
+// The files a <program> is given
+// ---------------------------------------------------------------------------
+
+/** A `<program>` start tag's `add-files`: what is before the value, its quote, and the value. */
+const ADD_FILES_RE = /(<program\b(?:[^>"']|"[^"]*"|'[^']*')*?\sadd-files\s*=\s*)(["'])((?:(?!\2)[^<])*)\2/g;
+
+/** One ID a `<program>` names in its `add-files`, and where it is. */
+export interface ProgramFileRef {
+  id: string;
+  index: number;
+  length: number;
+}
+
+/**
+ * Every ID the `<program>`s in `content` name in `add-files`, in order. PreTeXt
+ * source only: neither converter can write the attribute. A build stops at one
+ * that nothing in the document has.
+ */
+export function parseProgramFileRefs(content: string): ProgramFileRef[] {
+  const scanned = blankInert(content, "pretext", { startTags: true });
+  return Array.from(scanned.matchAll(ADD_FILES_RE)).flatMap((m) => {
+    const start = m.index + m[1].length + 1;
+    return Array.from(m[3].matchAll(/[^\s,]+/g), (id) => ({ id: id[0], index: start + id.index, length: id[0].length }));
+  });
+}
+
+/**
+ * `content` with each ID in a `<program>`'s `add-files` replaced by what `rename`
+ * makes of it, or taken out where that is null, along with the attribute when
+ * nothing is left in it.
+ */
+export function rewriteProgramFileRefs(content: string, rename: (id: string) => string | null): string {
+  return content.replace(ADD_FILES_RE, (whole, before: string, quote: string, value: string) => {
+    const ids = value.match(/[^\s,]+/g) ?? [];
+    const next = ids.map(rename);
+    if (next.every((id, i) => id === ids[i])) return whole;
+    const kept = next.filter((id) => id !== null);
+    if (kept.length === 0) return before.replace(/\s+add-files\s*=\s*$/, "");
+    return `${before}${quote}${kept.join(value.includes(",") ? ", " : " ")}${quote}`;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1710,15 +1792,16 @@ export function dataLinkEmbedCode(ref: string, sourceFormat: SourceFormat = "pre
 // ---------------------------------------------------------------------------
 
 /**
- * The tags of records that may be placed more than once: an image, a snippet,
- * or an exercise under any of its {@link EXERCISE_PLACEMENT_TAGS}.
+ * The tags of records whose placements have identifiers, so that all but one
+ * must name an instance: an image, a snippet, a data file's text, or an
+ * exercise under any of its {@link EXERCISE_PLACEMENT_TAGS}.
  */
-export type PlacementTag = "image" | "snippet" | ExercisePlacementTag;
+export type PlacementTag = "image" | "snippet" | typeof DATA_TEXT_TAG | ExercisePlacementTag;
 
-const PLACEMENT_TAG_ALTERNATION = ["image", "snippet", ...EXERCISE_PLACEMENT_TAGS].join("|");
+const PLACEMENT_TAG_ALTERNATION = ["image", "snippet", DATA_TEXT_TAG, ...EXERCISE_PLACEMENT_TAGS].join("|");
 
 /**
- * One `<plus:image>`/`<plus:snippet>` placeholder in a source: what it places,
+ * One placeholder of a {@link PlacementTag} in a source: what it places,
  * the `instance` it names (see {@link qualifyIdentifiers}), and where it is.
  */
 export interface Placement {
@@ -1745,7 +1828,7 @@ const quotedAttr = (attrs: string, name: string): string | undefined =>
   new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(attrs)?.[1];
 
 /**
- * Every image and snippet placement in `content`, in document order, ignoring
+ * Every placement of a {@link PlacementTag} in `content`, in document order, ignoring
  * examples inside verbatim spans — the same placeholders {@link parseAssetRefs}
  * and {@link parseSnippetRefs} find, with their position and instance name.
  */
@@ -3863,8 +3946,13 @@ const OPAQUE_ELEMENTS: ReadonlySet<string> = new Set([
 /** Attributes that give an element an identity PreTeXt requires to be unique. */
 const IDENTIFIER_ATTRS: ReadonlySet<string> = new Set(["xml:id", "label"]);
 
-/** Attributes that point at an identity: an `<xref>`'s `@ref`, `@first`, `@last`. */
-const REFERENCE_ATTRS: ReadonlySet<string> = new Set(["ref", "first", "last"]);
+/**
+ * Attributes that point at an identity: an `<xref>`'s `@ref`, `@first`, `@last`,
+ * and a `<program>`'s lists of the files and programs it is given.
+ */
+const REFERENCE_ATTRS: ReadonlySet<string> = new Set([
+  "ref", "first", "last", "add-files", "include", "compile-also",
+]);
 
 /**
  * The identifier `id` takes inside the placement named `instance`. Refs never
@@ -3919,7 +4007,8 @@ function rewriteAttrValues(
  * Make one placement of an included record's identifiers its own, for a
  * placeholder that names its `instance`: every `@xml:id` and `@label` in the
  * resolved markup becomes {@link qualifiedIdentifier}`(id, instance)`, and
- * every `@ref`/`@first`/`@last` inside it that pointed at one of those follows
+ * every attribute inside it that pointed at one of those
+ * ({@link REFERENCE_ATTRS}) follows
  * — so a snippet's xref to its own theorem stays inside the same placement,
  * while one pointing outside is untouched.
  *
@@ -3966,8 +4055,8 @@ export interface RecordPools {
 /**
  * Scan `xml` for every `<plus:* ref="..."/>` placeholder and expand each one:
  * `image` resolves against `assets`, `snippet` resolves (recursively —
- * see {@link resolveSnippetRef}) against `snippets`, `dataurl` against `files`
- * ({@link resolveDataLink}), and anything else is
+ * see {@link resolveSnippetRef}) against `snippets`, `dataurl` and `datafile`
+ * against `files` ({@link resolveDataLink}, {@link resolveDataText}), and anything else is
  * treated as a division ref and resolved via {@link resolveDivisionXml}.
  *
  * A placeholder naming its `instance` then has the identifiers in that markup
@@ -4020,7 +4109,7 @@ function expandRefs(
       // rewritten, which cannot reach into a file included from there: below
       // it, divisions stay inline and the placement is one file (or none).
       const inner = sink && instance ? { ...sink, divisions: false } : sink;
-      const isDivision = tag !== "image" && tag !== "snippet" && !isExercise;
+      const isDivision = tag !== "image" && tag !== "snippet" && tag !== DATA_TEXT_TAG && !isExercise;
       const resolved =
         tag === "image"
           ? resolveAssetRef(ref, pools.assets, sink && generatedSourceIncluder(sink))
@@ -4028,7 +4117,9 @@ function expandRefs(
             ? resolveSnippetRef(ref, pools, ancestors, inner)
             : isExercise
               ? resolveExerciseRef(ref, pools, ancestors, tag, inner, placeholderAttr(attrs, "title"))
-              : resolveDivisionXml(ref, pools, ancestors, inner);
+              : tag === DATA_TEXT_TAG
+                ? resolveDataText(ref, pools.files ?? [], sink)
+                : resolveDivisionXml(ref, pools, ancestors, inner);
       // Raw text is CDATA, not elements: there is nothing to qualify or to
       // copy attributes onto, and the tag scanners would misread its text.
       if (tag === "snippet" && pools.snippets.find((s) => s.ref === ref)?.sourceFormat === "raw") {
@@ -4059,6 +4150,38 @@ function resolveDataLink(ref: string, files: ProjectFile[], attrs: string): stri
   return applyPlaceholderAttrs(
     `<dataurl source="${escapeAttribute(file.path)}">${text}</dataurl>`,
     parsePlaceholderAttrs(attrs).filter((a) => a.name !== "title"),
+  );
+}
+
+/** The control characters XML cannot hold in any form. A text file may have one: a form feed, say. */
+// eslint-disable-next-line no-control-regex
+const NOT_XML_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
+
+/**
+ * The text of the data file `ref`, for a program to open by its name:
+ * `<datafile filename="iris.csv"><pre>…</pre></datafile>`. Its ID is what a
+ * program's `add-files` names. Only a text file has text to give; anything
+ * else is a note, as is a file that is not there.
+ *
+ * The text is in the document rather than named with `<pre source>`, which the
+ * live preview draws empty and the PreTeXt CLI reads once: it keeps what it
+ * read until the *source* changes, so a file edited later went unnoticed. A
+ * multi-file project includes the file from beside the source, where the
+ * archive has it, so the author has one copy of it to edit.
+ */
+function resolveDataText(ref: string, files: ProjectFile[], sink?: SourceFileSink): string {
+  const file = files.find((f) => f.ref === ref);
+  if (!file) return `<!-- missing data file: ${ref} -->`;
+  if (file.binary) return `<!-- ${ref} is not a text file that a program can read -->`;
+  const text = file.source.replace(NOT_XML_RE, "");
+  const content =
+    sink?.externalDirectory && text === file.source
+      ? `<xi:include href="${escapeAttribute(`${sink.externalDirectory}/${file.path}`)}" parse="text"/>`
+      : escapeText(text);
+  const id = escapeAttribute(ref);
+  return (
+    `<datafile xml:id="${id}" label="${id}" filename="${escapeAttribute(fileName(file.path))}">` +
+    `<pre>${content}</pre></datafile>`
   );
 }
 
@@ -4631,11 +4754,13 @@ export interface SourceFile {
  * `divisions` is false beneath a placement that names an `instance`, where a
  * division must stay inline (see {@link expandRefs}); Doenet and generator
  * source files are written either way, since nothing inside a slate or a
- * generator's element is ever qualified.
+ * generator's element is ever qualified. `externalDirectory` is where the
+ * project's files will be, relative to the source, when the host says.
  */
 interface SourceFileSink {
   files: Map<string, string>;
   divisions: boolean;
+  externalDirectory?: string;
 }
 
 /**
@@ -4767,6 +4892,10 @@ function withDefaultNamespace(xml: string, namespace: string | undefined): strin
  *
  * Snippets, designer exercises and an image's own `<image>` element stay
  * inline where they are placed. The main file is first in the result.
+ *
+ * A host that ships the project's files beside the source names their directory
+ * in `externalDirectory`, relative to the source (`../assets`), and a data file's
+ * text is then included from there; otherwise it is written inline.
  */
 export function assembleProjectFiles(
   divisions: Division[],
@@ -4777,8 +4906,9 @@ export function assembleProjectFiles(
   snippets: Snippet[] = [],
   exercises: Exercise[] = [],
   files: ProjectFile[] = [],
+  externalDirectory?: string,
 ): SourceFile[] {
-  const sink: SourceFileSink = { files: new Map(), divisions: true };
+  const sink: SourceFileSink = { files: new Map(), divisions: true, externalDirectory };
   const body = resolveDivisionXml(rootXmlId, { divisions, snippets, assets, exercises, files }, new Set(), sink);
 
   // The docinfo's DoenetML version depends on what the document uses, and the

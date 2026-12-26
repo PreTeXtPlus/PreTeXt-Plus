@@ -271,6 +271,16 @@ describe("data files", () => {
     expect(files.find((f) => f.path === "docinfo.ptx").content).toContain('data="../assets/data"');
   });
 
+  it("are read by a program from the document, and in the download from the archive's one copy", () => {
+    const iris = { id: "f3", ref: "iris", path: "data/iris.csv", text: true, source: "a,b\n" };
+    const reading = project();
+    reading.divisions[1] = { ...reading.divisions[1], source: '<plus:datafile ref="iris"/>' };
+
+    expect(assembleProjectJson({ ...reading, files: [iris] })).toContain('filename="iris.csv"><pre>a,b\n</pre></datafile>');
+    const chapter = assembleProjectJsonFiles({ ...reading, files: [iris] }).find((f) => f.path === "ch1.ptx");
+    expect(chapter.content).toContain('<pre><xi:include href="../assets/data/iris.csv" parse="text"/></pre>');
+  });
+
   it("leave no data directory declared when there are none", () => {
     const xml = assembleProjectJson({ ...linking, files: [script] });
     expect(xml).toContain('<directories external="../assets"/>');

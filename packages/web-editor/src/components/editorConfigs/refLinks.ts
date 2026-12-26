@@ -14,7 +14,7 @@
  * creates it) would stay missing. What the ref names is settled at click time.
  */
 
-import { parseDataLinks, parseDivisionRefSpans, parsePlacements } from "../../sectionUtils";
+import { parseDataFileRefs, parseDivisionRefSpans, parsePlacements } from "../../sectionUtils";
 import type { OpenItem } from "../../store/editorStore";
 import type { SourceFormat } from "../../types/editor";
 
@@ -39,6 +39,7 @@ export function findRefLinks(text: string, sourceFormat: SourceFormat): RefLink[
   const links: RefLink[] = [];
   const placed = new Set<number>();
   for (const { tag, ref, index, length } of parsePlacements(text, sourceFormat)) {
+    if (tag === "datafile") continue; // with the links to data files, below
     const kind: RefTargetKind =
       tag === "image" ? "asset" : tag === "snippet" ? "snippet" : "exercise";
     // An exercise placed as a project, activity, … is named by its tag.
@@ -46,7 +47,7 @@ export function findRefLinks(text: string, sourceFormat: SourceFormat): RefLink[
     links.push({ kind, ref, index, length, tooltip: `Open ${noun} "${ref}"` });
     placed.add(index);
   }
-  for (const { ref, index, length } of parseDataLinks(text, sourceFormat)) {
+  for (const { ref, index, length } of parseDataFileRefs(text, sourceFormat)) {
     links.push({ kind: "file", ref, index, length, tooltip: `Open data file "${ref}"` });
     placed.add(index);
   }
