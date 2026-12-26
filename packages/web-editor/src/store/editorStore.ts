@@ -326,8 +326,12 @@ export type CreateRequest =
   | { kind: "snippet"; resolveRef?: string }
   | { kind: "exercise"; resolveRef?: string; interactive?: boolean }
   | { kind: "asset"; resolveRef?: string; replaceRef?: string }
-  /** A data file; an interactive's files are made from its own drawer. */
-  | { kind: "file"; resolveRef?: string }
+  /**
+   * A data file; an interactive's files are made from its own drawer. `forAsset`
+   * is the ref of an image that is to read it, and `missingName` the name that
+   * image's source already gives it, when there is no such file yet.
+   */
+  | { kind: "file"; resolveRef?: string; forAsset?: string; missingName?: string }
   | { kind: "duplicate"; of: OpenItem };
 
 /**

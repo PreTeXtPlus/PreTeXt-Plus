@@ -115,6 +115,32 @@ describe.skipIf(!existsSync(binary))("the vendored PreFigure engine", () => {
     expect(response.svg).toContain("&#10286;&#10240;&#10255;&#10242;&#10245;"); // ⠮⠀⠏⠂⠅
     expect(stubHost.brailleMath).toContain("x^2");
     expect(stubHost.math).not.toContain("x^2");
+  }, 30_000); // Loading the braille tables takes seconds, and more on a busy machine.
+
+  // The engine has no disk: without the rows written in, this diagram comes out with no
+  // points in it and no word of why.
+  it("plots a data file, and stops at one it hasn't got", async () => {
+    const source = `<diagram dimensions="(300,300)" margins="5">
+  <read filename="iris.csv" name="iris" string-columns="['species']"/>
+  <definition>wide=filter(iris, 'petal width', 'species', 'Iris-setosa')</definition>
+  <coordinates bbox="(0,0,8,8)">
+    <scatter data="iris" x="petal length" y="petal width" filter="('species', 'Iris-setosa')"/>
+    <histogram data="wide" min="0" max="4" bins="2"/>
+  </coordinates>
+</diagram>`;
+    const text = "petal length,petal width,species\n1.4,0.2,Iris-setosa\n1.3,3,Iris-setosa\n4.7,1.4,Iris-versicolor\n";
+    const [response] = await run({ type: "render", token: 6, source, macros: "", files: [{ name: "iris.csv", text }] });
+    expect(response.type).toBe("rendered");
+    if (response.type !== "rendered") return;
+    expect(response.svg.match(/<circle/g)).toHaveLength(2);
+    expect(response.notes).toBeUndefined();
+
+    const [missing] = await run({ type: "render", token: 7, source, macros: "" });
+    expect(missing).toMatchObject({ type: "failed", message: expect.stringContaining("no data file with that name") });
+
+    const gap = text.replace("4.7,1.4", "4.7,");
+    const [noted] = await run({ type: "render", token: 8, source, macros: "", files: [{ name: "iris.csv", text: gap }] });
+    expect(noted).toMatchObject({ type: "rendered", notes: [expect.stringContaining("line 4, where it is blank")] });
   });
 
   it("reports a malformed diagram as the engine's own message", async () => {

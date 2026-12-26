@@ -4,8 +4,9 @@ Plan for letting an author use a data file in a document: a spreadsheet readers
 download, a csv a program reads, a dataset a PreFigure diagram plots. PreTeXt allows each
 to be a file beside the source or text typed into it, and this covers both.
 
-**Status:** Stages 1 (files, their panel, and download links) and 2 (data for programs)
-are built, 2026-12-26. Stage 3 is planned and not started.
+**Status:** All three stages are built, 2026-12-26: files, their panel and download links
+(1), data for programs (2), and data for PreFigure diagrams (3). What stage 3 does in place
+of a change to PreFigure is under [When PreFigure can ask](#when-prefigure-can-ask).
 
 ## The model
 
@@ -45,9 +46,9 @@ work today and will keep working.
 
 A dataset is often used more than once: plotted, read by a program, and offered for
 download. Kept inside an image it could be used by nothing else, and an image record holds
-one attachment, its stored picture. Instead, a PreFigure image's drawer will list the
-files its source reads and offer to add one (Stage 3), so the author does not have to
-leave the image to do it.
+one attachment, its stored picture. Instead, a PreFigure image's drawer lists the files its
+source reads and offers to add one, so the author does not have to leave the image to do
+it.
 
 ## What core does (checked 2026-12-24, pretext `a856a96`)
 
@@ -73,7 +74,7 @@ of `<datafile>` and the diagram all found their file.
   twice, at `external/data/` and `data/`. The form says that data files are published.
 - **PreFigure caches by the diagram's source alone.** With the csv changed from 3 rows to
   5 and the cache kept, the figure still showed 3 points. Writing the file's digest into
-  the diagram as an XML comment fixed it. Stage 3 needs that.
+  the diagram as an XML comment fixed it, which is what Stage 3 does.
 - **A PDF links to the website.** `<dataurl source>` becomes the publication file's base
   URL followed by the path, so with no base URL set the link in a PDF goes nowhere.
 
@@ -127,7 +128,13 @@ Worth reporting upstream; none of it changes this plan.
 5. **2026-12-26: a program's data is written into the document**, not named with
    `<pre source>`, for the reasons above. A downloaded project includes it from the one
    copy in `assets/data/` with `xi:include`, so editing that file changes the link, the
-   program and (Stage 3) the diagram together.
+   program and the diagram together (the diagram once its note is edited too, see Stage 3).
+6. **2026-12-26: the editor gives PreFigure's browser engine the data itself**, by writing
+   each file into the source it renders, rather than waiting for a change to PreFigure. The
+   change is still wanted, and would let that code go.
+7. **The preview reads a csv as a build does, not as the browser's engine would.** The two
+   differ, and a picture that looks right here and comes out blank in a build is worse than
+   an error.
 
 ## Stage 1: files, panel, download links
 
@@ -190,28 +197,71 @@ built and their programs run.
 
 ## Stage 3: data for diagrams
 
-- **Builds** need only the data directory, which Stage 1 declares, and the digest comment,
-  so that a changed file is not drawn from the cache.
-- **The preview** has no disk. PreFigure's browser build does not report the missing file;
-  it draws an empty plot. Two ways to give it the data:
-  - the editor rewrites `<read>` as the `<definition>` it amounts to before rendering,
-    which works with today's engine (checked, with filters and a histogram; 5,000 rows
-    took 233 ms), or
-  - PreFigure's browser build asks the page for a file's contents, as it already asks for
-    typeset labels. This is a small change to PreFigure itself. It is the better of the
-    two, because the engine then reads the csv by its own rules.
-- **The stored picture's digest** (`renderInput.ts` and `Content#render_input`) has to
-  include the files the source reads, or a changed csv leaves a stale picture that looks
-  current.
-- **The image's drawer** gets a "Data" section: the files its source reads, any that are
-  missing, and "Add data…", which creates or picks one and writes the `<read>`.
-- TikZ reads the data directory in core. Whether its browser engine can be given files has
-  not been checked. Asymptote and Sage plots are not given either directory by core.
+An image's source reads a file with PreFigure's own `<read filename="iris.csv"
+name="iris"/>`. There is no placeholder: the file is named by its path inside `data/`, as
+PreFigure names it.
+
+**The image's drawer** has a "Data" section: the files its source reads, each opening on a
+click, any the project lacks, and "Add data…", which picks a file or creates one and writes
+the `<read>`. It looks at the file for its separator, and says so in the `<read>` when it is
+not a comma. It also names `"` as the quote mark, which PreFigure otherwise takes to be `'`.
+
+**The open file.** The preview pane shows a diagram that reads it, redrawn as the file is
+edited and stored as from the image's own pane. A file read by several has a choice of
+them. "Use as" offers the `<read>` to copy, and deleting the file says which images read it.
+
+**Renaming.** A diagram names the file, not its ID, so a new *file name* is written into
+every `<read>` of the old one, in images and in figures written out in the document.
+
+**The preview.** Each `<read>` is replaced by the `<definition>` it amounts to before the
+engine sees it. The three iris examples and `read_scatter` in PreFigure draw what
+its own snapshots show. 5,000 rows took 89 ms and 50,000 rows (833 KB) took 727 ms.
+
+What PreFigure 0.8.1's Python does with an awkward csv, found by running it on 13 of them,
+and what the preview does:
+
+| In the file | In a build | In the preview |
+| --- | --- | --- |
+| A blank line, even the last; a row with too few values; nothing, or only a header | The diagram is not drawn | An error saying so, with the line |
+| One value in a column that is not a number | The whole column is text, and points are lost or misplaced | Drawn the same way, with a note naming the line |
+| A space beside a column name | It is part of the name | The same, with a note |
+| Too many values in a row | They are ignored | The same |
+
+**The stored picture's digest** includes the name and text of each file the source reads, in
+`renderInput.ts` and `Content#render_input` alike. For a diagram that reads none it is what
+it was, so no stored picture went stale.
+
+**Builds.** Assembly writes a note inside each `<diagram>` that reads a file, with the
+file's MD5, so a changed file is drawn again. Checked with a real build in both forms of the
+archive. In a downloaded project the author edits the csv themselves, and has to edit the
+note as well, which is what it tells them.
+
+### When PreFigure can ask
+
+PreFigure's browser engine does not report a file it cannot find: it draws an empty plot.
+It already asks the page for typeset labels, and could ask for a file's contents the same
+way, which would help PreFigure's own playground as much as this editor. Then:
+
+- `generators/prefigure/worker/readData.ts` goes, and the worker answers the engine from the
+  files it is sent with each render, which nothing else would have to change for.
+- Its checks are worth keeping in some form for as long as the engine's two builds read a
+  csv differently, either here or as a fix in PreFigure to one of them.
+- An `<image source>` in a diagram, which the preview leaves out and says so, could be drawn.
 
 ## Not done
 
 - Renaming a file does not rewrite a path typed by hand (`source="data/old.csv"`), nor the
-  name a program opens (`open("old.csv")`). A placeholder names the ID, so it is unaffected.
+  name a program opens (`open("old.csv")`). A placeholder names the ID, so it is unaffected,
+  and a diagram's `<read>` is rewritten.
+- **Redrawing every diagram that reads a changed file.** Only the one on show is drawn. The
+  others keep their old picture in the document preview until they are opened. Builds are
+  right.
+- An uploaded csv (over 1 MB, or not UTF-8) in a diagram's preview, which has only the text
+  of text files. A build reads it.
+- **Data for TikZ.** Core gives it the data directory, and the browser engine takes files
+  (`latex()` has a `files` option in mp-tikz-wasm 0.5.0), so it could be added as a
+  `GeneratorDataFiles`. Read from the engine's code, not tried. Core gives Asymptote and Sage
+  plots neither directory.
 - Telling an author that a program and its data are on different pages. Which divisions
   share a page is an output's setting, so the drawer only says to keep them together.
 - Checking `add-files` in an exercise made in the exercise designer.

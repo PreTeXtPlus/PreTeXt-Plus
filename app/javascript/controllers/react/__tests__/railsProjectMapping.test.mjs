@@ -281,6 +281,22 @@ describe("data files", () => {
     expect(chapter.content).toContain('<pre><xi:include href="../assets/data/iris.csv" parse="text"/></pre>');
   });
 
+  // The CLI keeps a diagram until its source changes, so the source has to say which
+  // version of the file it plots: in the one file a build gets, and in the download.
+  it("have their digest noted in a diagram that plots them", () => {
+    const iris = { id: "f3", ref: "iris", path: "data/iris.csv", text: true, source: "a,b\n1,2\n", digest: "md5 0cc1" };
+    const plot = {
+      id: "a1", kind: "authored_asset", ref: "plot", title: "Plot", source_format: "prefigure",
+      source: '<diagram dimensions="(9,9)" margins="0"><read filename="iris.csv" name="iris"/></diagram>',
+    };
+    const plotting = project({ assets: [plot], files: [iris] });
+    plotting.divisions[1] = { ...plotting.divisions[1], source: '<plus:image ref="plot"/>' };
+
+    expect(assembleProjectJson(plotting)).toMatch(/<diagram[^>]*>\s*<!-- iris\.csv: md5 0cc1\./);
+    const diagram = assembleProjectJsonFiles(plotting).find((f) => f.path === "prefigure/plot.xml");
+    expect(diagram.content).toMatch(/<diagram[^>]*>\s*<!-- iris\.csv: md5 0cc1\./);
+  });
+
   it("leave no data directory declared when there are none", () => {
     const xml = assembleProjectJson({ ...linking, files: [script] });
     expect(xml).toContain('<directories external="../assets"/>');

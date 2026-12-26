@@ -6,6 +6,7 @@
 export type GeneratorWorkerResponse =
   | { type: "progress"; token: number; message: string }
   | { type: "loaded"; token: number }
-  | { type: "rendered"; token: number; svg: string; annotations: string | null }
+  /** `notes` is what the author should know about the picture, if anything. */
+  | { type: "rendered"; token: number; svg: string; annotations: string | null; notes?: string[] }
   /** `log` is the engine's whole transcript, when it keeps one. */
   | { type: "failed"; token: number; message: string; log?: string };

@@ -16,6 +16,7 @@
  */
 import type { BrailleTranslator } from "../braille";
 import type { PrefigureWorkerRequest, PrefigureWorkerResponse } from "./protocol";
+import { writeInDataFiles } from "./readData";
 import { PREFIG_WASM_VERSION } from "./protocol";
 
 /**
@@ -150,14 +151,21 @@ export async function handlePrefigureWorkerRequest(
     if (request.tactile) {
       await loadBraille(engine, (message) => post({ type: "progress", token, message }), resolved);
     }
+    const { source, notes } = writeInDataFiles(request.source, request.files ?? []);
     engine.host.setMacros(request.macros);
-    const result = engine.wasm.build_from_string(request.tactile ? "tactile" : "svg", request.source);
+    const result = engine.wasm.build_from_string(request.tactile ? "tactile" : "svg", source);
     // An empty string means it found no <diagram>.
     if (!result.svg) {
       fail("PreFigure produced no diagram. Is there a <diagram> element?");
       return;
     }
-    post({ type: "rendered", token, svg: result.svg, annotations: result.annotations ?? null });
+    post({
+      type: "rendered",
+      token,
+      svg: result.svg,
+      annotations: result.annotations ?? null,
+      ...(notes.length ? { notes } : {}),
+    });
   } catch (error) {
     fail(error);
   }

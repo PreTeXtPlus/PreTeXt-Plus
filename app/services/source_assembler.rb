@@ -228,9 +228,14 @@ class SourceAssembler
     # document: the archive ships them (ProjectArchiveBuilder).
     # A data file goes with its text, which a program's `<datafile>` holds. What
     # an interactive loads is only named by the document, never read into it.
+    # The digest of a data file is written into a diagram that plots it: the PreTeXt
+    # CLI draws a diagram again only when its source changes, and a new csv under an
+    # old name would otherwise go unnoticed.
     def file_json(file)
       json = { id: file.id, ref: file.ref, title: file.title, path: file.path, text: file.text_file? }
       json[:source] = file.source if file.data_file? && file.text_file?
+      md5 = file.content_md5 if file.data_file?
+      json[:digest] = "md5 #{md5}" if md5
       json
     end
 end

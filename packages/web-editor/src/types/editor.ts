@@ -357,6 +357,11 @@ export interface ProjectFile {
   /** Where the host serves the file. */
   url?: string;
   contentType?: string;
+  /**
+   * What tells this version of the file from another, given only by a host
+   * assembling a document to build: see `noteDiagramFiles`.
+   */
+  digest?: string;
 }
 
 /**

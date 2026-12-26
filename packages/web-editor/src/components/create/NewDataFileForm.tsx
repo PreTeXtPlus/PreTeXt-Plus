@@ -3,7 +3,7 @@ import clsx from "clsx";
 import type { ProjectFile } from "../../types/editor";
 import { dataFileContent, dataFilePath, MAX_DATA_FILE_BYTES } from "../../dataFiles";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
-import { fileName, fileNameProblem, isTextFilePath, sanitizeFileName, uniqueFilePath } from "../../interactives";
+import { fileExtension, fileName, fileNameProblem, isTextFilePath, sanitizeFileName, uniqueFilePath } from "../../interactives";
 import { sanitizeXmlId, slugifyTitle, uniqueRef } from "../../sectionUtils";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { FIELD_CONTROL_CLASSES, SettingsButton, SettingsField, SettingsNote } from "../settings/settingsUi";
@@ -21,6 +21,8 @@ export interface NewDataFile {
 export interface NewDataFileFormProps {
   /** The unlinked placeholder ref this file will bind, if resolving one. */
   resolveRef?: string;
+  /** The name a diagram already reads the file by, if it is made for one. */
+  fileName?: string;
   /** Whether the host stores files that are not text. */
   canUpload: boolean;
   /** Make the file. Rejects with the host's error. */
@@ -39,6 +41,7 @@ export interface NewDataFileFormProps {
  */
 const NewDataFileForm = ({
   resolveRef,
+  fileName: wantedName,
   canUpload,
   onCreate,
   onCreated,
@@ -53,9 +56,9 @@ const NewDataFileForm = ({
   // `null` is "still following the suggestion", as in the other forms.
   const [editedTitle, setEditedTitle] = useState<string | null>(null);
   const [editedRef, setEditedRef] = useState<string | null>(resolveRef ?? null);
-  const [editedName, setEditedName] = useState<string | null>(null);
+  const [editedName, setEditedName] = useState<string | null>(wantedName ?? null);
 
-  const title = editedTitle ?? (upload ? titleFromFilename(upload.name) : "");
+  const title = editedTitle ?? titleFromFilename(upload?.name ?? wantedName ?? "");
   const ref = editedRef ?? (title.trim() ? uniqueRef(slugifyTitle(title) || "data", takenRefs) : "");
   const suggestedPath = upload
     ? dataFilePath(upload.name)
@@ -81,8 +84,9 @@ const NewDataFileForm = ({
     }
     setError(null);
     setUpload(file);
-    // The name follows the file: one typed for another file would mislabel this one.
-    setEditedName(null);
+    // The name follows the file: one typed for another file would mislabel this
+    // one. One a diagram reads it by stays, unless the file is of another kind.
+    setEditedName(wantedName && fileExtension(wantedName) === fileExtension(file.name) ? wantedName : null);
   };
 
   const handleCreate = async () => {

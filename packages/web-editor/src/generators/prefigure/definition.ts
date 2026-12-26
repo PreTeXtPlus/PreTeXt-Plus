@@ -3,6 +3,7 @@
  * entry — the parts that need no engine.
  */
 import type { AssetGenerator } from "../types";
+import { prefigureDataFiles } from "./dataFiles";
 import { createPrefigureRuntime } from "./runtime";
 
 export const PREFIGURE_NAMESPACE = "https://prefigure.org";
@@ -31,6 +32,7 @@ export const prefigure: AssetGenerator = {
   sourceFile: { parse: "xml", extension: "xml", namespace: PREFIGURE_NAMESPACE },
   // Mirrors Content::GeneratedAssetBehavior::DOCINFO_INPUT_ELEMENTS["prefigure"].
   docinfoInputElements: ["macros", "prefigure-preamble"],
+  dataFiles: prefigureDataFiles,
   renderTrigger: "live",
   createRuntime: createPrefigureRuntime,
   tactile: true,

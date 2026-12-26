@@ -8,17 +8,14 @@
  * This module also joins the files with where the document uses them, as
  * `snippetView.ts` does for snippets.
  */
-import type { Exercise, ProjectFile, Snippet, SourceFormat } from "./types/editor";
+import type { Asset, Exercise, ProjectFile, Snippet, SourceFormat } from "./types/editor";
 import type { Division } from "./types/sections";
+import { assetsUsingFile, DATA_FOLDER, diagramFileName, filesUsedInPretext, isDataFile } from "./diagramFiles";
 import { fileName, filePathInFolder, isTextFilePath } from "./interactives";
 import { normalizeLineEndings } from "./lineEndings";
 import { parseDataFileRefs, parsePlacements, qualifiedIdentifier, type DataFileTag } from "./sectionUtils";
 
-/** The folder data files are in, with its trailing slash. */
-export const DATA_FOLDER = "data/";
-
-export const isDataFile = (file: Pick<ProjectFile, "path"> | undefined | null): boolean =>
-  !!file?.path.startsWith(DATA_FOLDER);
+export { DATA_FOLDER, isDataFile };
 
 /** What a data file is called in lists and in the document: its title, or its file name. */
 export const dataFileTitle = (file: Pick<ProjectFile, "path" | "title">): string =>
@@ -53,6 +50,8 @@ export interface DataFileSources {
   divisions?: readonly Division[];
   snippets?: readonly Snippet[];
   exercises?: readonly Exercise[];
+  /** An image's source has no placeholders, but a diagram reads a file by its name. */
+  assets?: readonly Asset[];
 }
 
 /** One record's text, with what it takes to put it back. */
@@ -131,13 +130,18 @@ export function createAssemblyFiles(): (
 /** `linked` and `unused` are files the project has; `unlinked` is a ref that names none. */
 export type DataFileStatus = "linked" | "unlinked" | "unused";
 
+/** What a file is used for: what a placeholder says, or `diagram`, whose source names it itself. */
+export type DataFileUse = DataFileTag | "diagram";
+
 export interface DataFileRow {
   ref: string;
   file?: ProjectFile;
-  /** Whether the document uses it, by a placeholder or by its path. */
+  /** Whether the document or an image uses it, by a placeholder, its path or its name. */
   inDocument: boolean;
-  /** What the placeholders naming it do with it, each once. */
-  usedAs: DataFileTag[];
+  /** What it is used for, each once. */
+  usedAs: DataFileUse[];
+  /** The images whose source names it. */
+  usedByAssets: Asset[];
   status: DataFileStatus;
 }
 
@@ -145,7 +149,7 @@ export interface DataFileRow {
  * The project's data files and every ref that names one, in a stable order:
  * what the document uses, in document order, then the files it does not.
  * PreTeXt typed by hand names a file by its path (`source="data/budget.xlsx"`),
- * and that counts as use.
+ * and that counts as use, as does a diagram that reads it.
  */
 export function buildDataFileView(
   project: DataFileSources,
@@ -161,14 +165,31 @@ export function buildDataFileView(
     }
   }
 
-  const rows = Array.from(linked, ([ref, usedAs]): DataFileRow => {
+  const inFigures = new Set(
+    sources.flatMap((s) => (s.sourceFormat === "pretext" ? filesUsedInPretext(s.source) : [])),
+  );
+  const byDiagrams = (file: ProjectFile) => {
+    const usedByAssets = assetsUsingFile(project.assets, file);
+    const isPlotted = usedByAssets.length > 0 || inFigures.has(diagramFileName(file));
+    return { usedByAssets, tags: isPlotted ? ["diagram" as const] : [] };
+  };
+
+  const rows = Array.from(linked, ([ref, tags]): DataFileRow => {
     const file = dataFiles.find((f) => f.ref === ref);
-    return { ref, file, inDocument: true, usedAs, status: file ? "linked" : "unlinked" };
+    if (!file) return { ref, inDocument: true, usedAs: tags, usedByAssets: [], status: "unlinked" };
+    const diagrams = byDiagrams(file);
+    return {
+      ref, file, inDocument: true, usedAs: [...tags, ...diagrams.tags], usedByAssets: diagrams.usedByAssets,
+      status: "linked",
+    };
   });
   for (const file of dataFiles) {
     if (linked.has(file.ref)) continue;
-    const inDocument = sources.some((s) => s.source.includes(file.path));
-    rows.push({ ref: file.ref, file, inDocument, usedAs: [], status: inDocument ? "linked" : "unused" });
+    const { usedByAssets, tags } = byDiagrams(file);
+    const inDocument = tags.length > 0 || sources.some((s) => s.source.includes(file.path));
+    rows.push({
+      ref: file.ref, file, inDocument, usedAs: tags, usedByAssets, status: inDocument ? "linked" : "unused",
+    });
   }
   return rows;
 }

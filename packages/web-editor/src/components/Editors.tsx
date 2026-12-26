@@ -46,6 +46,7 @@ import GeneratedAssetPreview, {
   type GeneratedAssetOutput,
   type GeneratedAssetPreviewHandle,
 } from "./GeneratedAssetPreview";
+import DataFilePreview from "./DataFilePreview";
 import { generatorFor, runtimeFor, type GeneratorRuntimeConfigs } from "../generators";
 import { editorConfigs } from "./editorConfigs";
 import {
@@ -146,6 +147,14 @@ import {
   dataTextPlacements,
   isDataFile,
 } from "../dataFiles";
+import {
+  addFileToAsset,
+  assetsUsingFile,
+  diagramFileName,
+  diagramFiles,
+  renameFileInAsset,
+  renameFileInPretext,
+} from "../diagramFiles";
 import { newRecordId } from "../recordId";
 import { normalizeLineEndings } from "../lineEndings";
 import { projectRefs } from "../idRules";
@@ -2015,11 +2024,46 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const createDataFile = ({ ref, title, name, content }: NewDataFile) =>
     createFile(dataFilePath(name), content, { ref, title });
 
+  /**
+   * Follow a data file's new file name wherever a diagram reads it, which it
+   * does by that name: in an image's source, and in a figure written out in a
+   * division, a snippet or an exercise.
+   */
+  const renameFileInDiagrams = (from: string, to: string) => {
+    settledDivisions();
+    const state = storeApi.getState();
+    for (const asset of state.projectAssets ?? []) {
+      if (asset.ref) applyRecordSourceChange("asset", asset.ref, renameFileInAsset(asset, from, to));
+    }
+    const sources = dataFileSources({
+      divisions: state.divisions, snippets: state.projectSnippets, exercises: state.projectExercises,
+    });
+    for (const { kind, ref, source, sourceFormat } of sources) {
+      const next = sourceFormat === "pretext" ? renameFileInPretext(source, from, to) : source;
+      if (next === source) continue;
+      if (kind === "division") emitContentChange(ref, next, sourceFormat);
+      else applyRecordSourceChange(kind, ref, next);
+    }
+  };
+
   /** Save a data file's title, ID or path. Its text may have been typed since the drawer was drawn. */
   const saveDataFile = async (file: ProjectFile, prevRef: string) => {
     settledDivisions();
     const current = storeApi.getState().projectFiles?.find((f) => f.ref === prevRef);
     await saveRecord("file", { ...file, source: current?.source ?? file.source }, prevRef);
+    if (current && current.path !== file.path) {
+      collabTransact(() => renameFileInDiagrams(diagramFileName(current), diagramFileName(file)));
+    }
+  };
+
+  /** Have a diagram read a data file. False when its source has nowhere to say so. */
+  const readFileInAsset = (asset: Asset, file: ProjectFile): boolean => {
+    settledDivisions();
+    const current = storeApi.getState().projectAssets?.find((a) => a.ref === asset.ref);
+    const next = current && addFileToAsset(current, file);
+    if (!next || !asset.ref) return false;
+    applyRecordSourceChange("asset", asset.ref, next);
+    return true;
   };
 
   const removeDataFile = (file: ProjectFile) =>
@@ -2112,6 +2156,20 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const handleDataFileCreated = (file: ProjectFile, request: CreateRequest & { kind: "file" }) => {
     if (!isCurrentRequest(request)) return;
     if (request.resolveRef) rewriteDataFileRefs(request.resolveRef, file.ref);
+    const image = request.forAsset && storeApi.getState().projectAssets?.find((a) => a.ref === request.forAsset);
+    if (image && image.ref) {
+      if (!request.missingName) readFileInAsset(image, file);
+      else if (request.missingName !== diagramFileName(file)) {
+        applyRecordSourceChange(
+          "asset", image.ref, renameFileInAsset(image, request.missingName, diagramFileName(file)),
+        );
+      }
+      // Back to the diagram, unless there is still the data to type.
+      if (file.binary || file.source) {
+        openAsset(image.ref);
+        return;
+      }
+    }
     openFile(file.ref);
     // Its embed code is what the author needs next.
     setSettingsDrawerOpen(true);
@@ -2719,6 +2777,8 @@ const EditorsInner = (props: EditorsInnerProps) => {
       ),
     [divisions, projectSnippets, projectExercises],
   );
+  // Every one of them with its text, for a diagram, which reads a file by itself.
+  const plottableFiles = useMemo(() => diagramFiles(projectFiles), [projectFiles]);
   const [assemblyFiles] = useState(createAssemblyFiles);
   const dataFiles = assemblyFiles(projectFiles, placedDataText);
 
@@ -3422,6 +3482,16 @@ const EditorsInner = (props: EditorsInnerProps) => {
                 }
           }
           dataFileActions={props.readOnly ? undefined : { save: saveDataFile, remove: removeDataFile }}
+          imageDataActions={
+            props.readOnly
+              ? undefined
+              : {
+                  read: readFileInAsset,
+                  create: canCreateDataFiles
+                    ? (asset, missingName) => startCreate({ kind: "file", forAsset: asset.ref, missingName })
+                    : undefined,
+                }
+          }
           canReplaceAsset={canReplaceAsset}
         />
         {uploadedDataFile && <UploadedDataFile file={uploadedDataFile} />}
@@ -3466,6 +3536,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         ref={generatedPreviewRef}
         asset={editorTarget.asset}
         docinfo={effectiveDocinfo ?? ""}
+        files={plottableFiles}
         runtime={runtimeFor(assetGenerator.id, props.generatorRuntimes)}
         onOutput={handleAssetOutput}
         downloadUrlFor={props.assetDownloadUrl}
@@ -3477,9 +3548,16 @@ const EditorsInner = (props: EditorsInnerProps) => {
     preview = <AssetPreview asset={editorTarget.asset} />;
   } else if (showLivePreview && activeDataFile && !activeFileOwner) {
     preview = (
-      <p className="m-0 p-4 text-sm text-slate-500" data-testid="data-file-preview">
-        A data file has no preview of its own. Open the text that uses it to see it there.
-      </p>
+      <DataFilePreview
+        key={editorKey}
+        assets={assetsUsingFile(projectAssets, activeDataFile)}
+        docinfo={effectiveDocinfo ?? ""}
+        files={plottableFiles}
+        runtimes={props.generatorRuntimes}
+        onOutput={handleAssetOutput}
+        downloadUrlFor={props.assetDownloadUrl}
+        readOnly={props.readOnly}
+      />
     );
   } else if (showLivePreview && canPreview) {
     // A snippet renders as a standalone document, so there is no surrounding

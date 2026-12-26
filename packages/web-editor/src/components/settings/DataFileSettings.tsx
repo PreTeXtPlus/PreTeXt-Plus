@@ -1,13 +1,15 @@
 import { useState } from "react";
 import clsx from "clsx";
-import type { ProjectFile, SourceFormat } from "../../types/editor";
-import { dataFilePath, dataFileTitle } from "../../dataFiles";
+import type { Asset, ProjectFile, SourceFormat } from "../../types/editor";
+import { dataFilePath, dataFileTitle, type DataFileUse } from "../../dataFiles";
+import { readInDiagram } from "../../diagramFiles";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import { fileName, fileNameProblem, isTextFilePath, sanitizeFileName } from "../../interactives";
-import { dataFileEmbedCode, sanitizeXmlId, type DataFileTag } from "../../sectionUtils";
+import { dataFileEmbedCode, sanitizeXmlId } from "../../sectionUtils";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { downloadProjectFile } from "../downloadFile";
 import {
+  CodeToCopy,
   CommitField,
   EmbedCode,
   FIELD_CONTROL_CLASSES,
@@ -32,28 +34,38 @@ export interface DataFileSettingsProps {
   file: ProjectFile;
   /** Default format for the embed-code picker — the root division's. */
   embedFormat: SourceFormat;
-  /** Whether the document uses the file. */
+  /** Whether the document, or an image, uses the file. */
   inDocument: boolean;
-  /** What the document's placeholders do with it. */
-  usedAs?: readonly DataFileTag[];
+  /** What it is used for. */
+  usedAs?: readonly DataFileUse[];
+  /** The images that read it. */
+  usedByAssets?: readonly Asset[];
   actions?: DataFileActions;
 }
 
 /**
  * A data file's settings: its title (the text of a link to it), its ID, its
- * file name, the embed code for a link or for a program, and download and
- * removal.
+ * file name, the code that uses it in a link, a program or a diagram, and
+ * download and removal.
  */
-const DataFileSettings = ({ file, embedFormat, inDocument, usedAs = [], actions }: DataFileSettingsProps) => {
+const DataFileSettings = ({
+  file,
+  embedFormat,
+  inDocument,
+  usedAs = [],
+  usedByAssets = [],
+  actions,
+}: DataFileSettingsProps) => {
   const projectFiles = useEditorStore((s) => s.projectFiles);
   const takenRefs = useTakenRefs();
   const name = fileName(file.path);
-  // Opens on what the document does with it, when that is only for a program.
-  const [use, setUse] = useState<DataFileTag>(
-    usedAs.length === 1 && usedAs[0] === "datafile" ? "datafile" : "dataurl",
-  );
+  // Opens on what it is used for, when that is one thing.
+  const [use, setUse] = useState<DataFileUse>(usedAs.length === 1 ? usedAs[0] : "dataurl");
   const [hidden, setHidden] = useState(false);
   const isForProgram = use === "datafile";
+  const placedAs = isForProgram ? "datafile" : "dataurl";
+  const diagram = readInDiagram(file);
+  const plottedIn = usedByAssets.map((asset) => `“${asset.title || asset.ref}”`).join(", ");
 
   const commitTitle = async (next: string): Promise<void> => {
     const title = next.trim();
@@ -84,10 +96,13 @@ const DataFileSettings = ({ file, embedFormat, inDocument, usedAs = [], actions 
   };
 
   const handleRemove = () => {
-    const what = `Delete ${name} from the project?`;
-    if (window.confirm(inDocument ? `${what} It will also be taken out everywhere the document uses it.` : what)) {
-      actions?.remove(file);
-    }
+    const inPlaceholders = inDocument && usedAs.some((u) => u !== "diagram");
+    const what = [
+      `Delete ${name} from the project?`,
+      ...(inPlaceholders ? ["It will also be taken out everywhere the document uses it."] : []),
+      ...(plottedIn ? [`These images read it and can't be drawn without it: ${plottedIn}.`] : []),
+    ].join(" ");
+    if (window.confirm(what)) actions?.remove(file);
   };
 
   const buttons: SettingsAction[] = [
@@ -127,7 +142,9 @@ const DataFileSettings = ({ file, embedFormat, inDocument, usedAs = [], actions 
         />
         <SettingsNote>
           The name readers get when they download it
-          {file.binary ? "." : ", and the name a program opens it by. If you change it, change it in your programs too."}
+          {file.binary
+            ? "."
+            : ", and the name a program opens it by. If you change it, change it in your programs too. Diagrams follow it."}
         </SettingsNote>
       </SettingsField>
       <SettingsField label="Use as" htmlFor="data-file-settings-use">
@@ -135,17 +152,31 @@ const DataFileSettings = ({ file, embedFormat, inDocument, usedAs = [], actions 
           id="data-file-settings-use"
           className={clsx(FIELD_CONTROL_CLASSES, "max-w-[260px]")}
           value={use}
-          onChange={(e) => setUse(e.target.value as DataFileTag)}
+          onChange={(e) => setUse(e.target.value as DataFileUse)}
         >
           <option value="dataurl">A link to download it</option>
           <option value="datafile">Data for a program</option>
+          <option value="diagram">Data for a diagram</option>
         </select>
       </SettingsField>
-      {isForProgram && file.binary ? (
+      {use !== "dataurl" && file.binary ? (
         <SettingsNote tone="warning">
-          This file is kept as an upload, and a program can only read a data file kept as text: one with an ending like
-          .csv or .txt, in UTF-8, up to 1 MB. If it came from Excel, save it as "CSV UTF-8" and add that.
+          This file is kept as an upload, and a {isForProgram ? "program" : "diagram"} can only read a data file kept
+          as text: one with an ending like .csv or .txt, in UTF-8, up to 1 MB. If it came from Excel, save it as "CSV
+          UTF-8" and add that.
         </SettingsNote>
+      ) : use === "diagram" && diagram ? (
+        <>
+          <CodeToCopy
+            code={diagram.code}
+            title="Copy this code to the clipboard"
+          />
+          <SettingsNote>
+            {plottedIn && <>Read by {plottedIn}. </>}
+            Paste this in a {diagram.label} image, just inside its <code>{"<diagram>"}</code>, or choose the
+            file under “Data” in the image's settings. The first line of the file has to name its columns.
+          </SettingsNote>
+        </>
       ) : (
         <>
           {isForProgram && (
@@ -155,7 +186,7 @@ const DataFileSettings = ({ file, embedFormat, inDocument, usedAs = [], actions 
             </label>
           )}
           <EmbedCode
-            codeFor={(format) => dataFileEmbedCode(file.ref, format, use, isForProgram && hidden)}
+            codeFor={(format) => dataFileEmbedCode(file.ref, format, placedAs, isForProgram && hidden)}
             defaultFormat={embedFormat}
           />
           {!inDocument && <SettingsNote tone="warning">This file isn't used in the document yet.</SettingsNote>}

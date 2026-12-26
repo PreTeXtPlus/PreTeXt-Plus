@@ -241,6 +241,34 @@ class SourceAssemblerTest < ActionDispatch::IntegrationTest
     assert_not files["dots/main.js"].key?(:source)
   end
 
+  # The PreTeXt CLI keeps a diagram it has drawn until the diagram's source changes, which
+  # an edit to its csv does not do. A note inside the <diagram> makes it.
+  test "a diagram that plots a data file carries the file's digest, so an edit to the file is an edit to it" do
+    skip_without_bundle
+    iris = @project.files.create!(ref: "iris", path: "data/iris.csv", source: "a,b\n1,2\n")
+    @project.assets.create!(ref: "plot", kind: :authored_asset, title: "Plot", source_format: "prefigure",
+                            source: '<diagram><read filename="iris.csv" name="iris"/></diagram>')
+    @project.root_division.update!(source: '<plus:image ref="plot"/>', source_format: "pretext")
+
+    before = SourceAssembler.new(@project.reload)
+    note = "<!-- iris.csv: md5 #{Digest::MD5.hexdigest(iris.source)}."
+    assert_match(/<diagram[^>]*>#{Regexp.escape(note)}[^>]*--><read filename="iris.csv"/, before.call)
+    files = before.files
+    assert_includes files["prefigure/plot.xml"], note
+    assert_equal canonical(before.call), canonical(xincluded(files))
+
+    iris.update!(source: "a,b\n1,3\n")
+    assert_not_equal files["prefigure/plot.xml"], SourceAssembler.new(@project.reload).files["prefigure/plot.xml"]
+  end
+
+  test "an uploaded data file is told apart by its checksum" do
+    file = @project.files.create!(ref: "budget", path: "data/budget.xlsx",
+                                  file: fixture_file_upload("test_image.png", "image/png"))
+
+    payload = SourceAssembler.new(@project.reload).payload[:files].sole
+    assert_equal "md5 #{Digest::MD5.hexdigest(file.file.download)}", payload[:digest]
+  end
+
   test "a one-figure document declares no data directory, since its archive has none" do
     skip_without_bundle
     @project.files.create!(ref: "budget", path: "data/budget.csv", source: "a,b\n")

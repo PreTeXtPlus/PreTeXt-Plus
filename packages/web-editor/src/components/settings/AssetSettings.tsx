@@ -5,6 +5,7 @@ import { generatorFor } from "../../generators";
 import { canDuplicateAsset } from "../../duplicate";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
+import ImageDataFiles, { type ImageDataActions } from "./ImageDataFiles";
 import {
   CommitField,
   EmbedCode,
@@ -26,6 +27,8 @@ export interface AssetSettingsProps {
   onSave: (asset: Asset, prevRef: string) => Promise<void>;
   /** Start replacing the asset's file (the "Replace asset" form). Hidden when omitted. */
   onReplace?: (asset: Asset) => void;
+  /** What can be done about the data files its source reads. */
+  dataActions?: ImageDataActions;
   readOnly?: boolean;
 }
 
@@ -39,10 +42,13 @@ const AssetSettings = ({
   embedFormat,
   onSave,
   onReplace,
+  dataActions,
   readOnly,
 }: AssetSettingsProps) => {
   const divisions = useEditorStore((s) => s.divisions);
   const projectAssets = useEditorStore((s) => s.projectAssets) ?? [];
+  // A host that keeps no project files has no data to read.
+  const hasFiles = useEditorStore((s) => s.projectFiles !== undefined);
   const takenRefs = useTakenRefs();
   const duplicateSupport = useEditorStore((s) => s.duplicateSupport);
   const startDuplicate = useEditorStore((s) => s.startDuplicate);
@@ -179,6 +185,11 @@ const AssetSettings = ({
           <div data-testid="asset-settings-generator" className="text-[0.85rem] text-slate-700">
             {generator.label}
           </div>
+        </SettingsField>
+      )}
+      {generator?.dataFiles && hasFiles && (
+        <SettingsField label="Data">
+          <ImageDataFiles asset={asset} actions={readOnly ? undefined : dataActions} />
         </SettingsField>
       )}
       {!generator && (

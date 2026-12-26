@@ -51,6 +51,7 @@ export function resetRuntimesForTests(): void {
 export {
   renderInputFor,
   docinfoInputsFor,
+  fileInputsFor,
   sha256Hex,
   docinfoElementInner,
   RENDER_INPUT_SEPARATOR,

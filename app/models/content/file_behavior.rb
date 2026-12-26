@@ -86,6 +86,12 @@ module Content::FileBehavior
     text_file? ? source.to_s.bytesize : file.blob.byte_size
   end
 
+  # The MD5 of its contents, in hex. An upload's was worked out when it was stored; nil
+  # for one stored without.
+  def content_md5
+    text_file? ? Digest::MD5.hexdigest(source.to_s) : file.blob.checksum&.unpack1("m")&.unpack1("H*")
+  end
+
   private
 
   # The two things a file never has to be told: a ref, and that its text is raw.
