@@ -79,15 +79,28 @@ class PublicationFileBuilder
   #
   # `visibility` is the project's (Project#visibility), written as html/@visibility; nil --
   # the account's own defaults, which belong to no project -- writes nothing.
-  def initialize(documents, build: true, visibility: nil)
+  #
+  # `baseurl` is where the project's website is published (Publication::Settings#baseurl),
+  # written as html/baseurl/@href. PreTeXt builds absolute addresses from it: the QR codes
+  # and data file links of a PDF, and a page's social card image. It is a default like the
+  # logo, so an author who hosts their site elsewhere writes their own in the XML. nil
+  # writes nothing.
+  def initialize(documents, build: true, visibility: nil, baseurl: nil)
     @documents = documents.is_a?(Hash) ? [ self.class.document_for(documents) ] : documents.compact
     @build = build
     @visibility = VISIBILITY.fetch(visibility.to_s) if visibility
+    @baseurl = baseurl
   end
 
-  def self.for(owner, **options)
-    settings = Publication::Settings.new(owner)
-    new(settings.documents, visibility: settings.project&.visibility, **options)
+  def self.for(owner, build: true)
+    from(Publication::Settings.new(owner), build:)
+  end
+
+  # The same, for a caller that has already resolved the levels. The live preview has no
+  # use for the website's address, so it is not looked up for one.
+  def self.from(settings, build: true)
+    new(settings.documents, build:, visibility: settings.project&.visibility,
+                            baseurl: (settings.baseurl if build))
   end
 
   def self.document_for(settings)
@@ -170,6 +183,7 @@ class PublicationFileBuilder
 
     def base_nodes
       base = @build ? BASE : BASE.except(%w[ html brandlogo ])
+      base = base.merge(%w[ html baseurl ] => { "href" => @baseurl }) if @baseurl
       base.transform_values { |attributes| { attributes: attributes.dup, text: nil } }
     end
 

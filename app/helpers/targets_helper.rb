@@ -43,9 +43,8 @@ module TargetsHelper
   # out -- so a caller that has a request may pass request.base_url to absolutize it.
   # When a published origin is configured, config wins and base_url is ignored.
   def target_public_url(target, base_url: nil)
-    # .presence: an unset config.x key reads as an empty OrderedOptions, not nil.
-    origin = Rails.application.config.x.published_url_options.presence
-    return published_url(target.project, target.slug, **origin) if origin
+    address = target.published_url
+    return address if address
 
     path = published_path(target.project, target.slug)
     base_url ? base_url + path : path

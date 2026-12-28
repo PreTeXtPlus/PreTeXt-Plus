@@ -312,6 +312,26 @@ class PublicationFileBuilderTest < ActiveSupport::TestCase
     assert_no_match(/visibility/, xml({}))
   end
 
+  # ---- where the website is published ----
+
+  # $baseurl reads publication/html/baseurl/@href, for every format and not only HTML.
+  test "the website's address lands at html/baseurl" do
+    result = PublicationFileBuilder.new({ "theme" => "salem" }, baseurl: "https://pub.example.com/o/1/web/").to_xml
+
+    assert_match(%r{<baseurl href="https://pub.example.com/o/1/web/"/>}, result)
+    assert_equal 1, result.scan("<html ").length + result.scan("<html>").length
+    assert_no_match(/baseurl/, xml({}))
+  end
+
+  # An author who hosts the site elsewhere says so in the XML view, at any level.
+  test "a baseurl an author wrote wins over the website's address" do
+    own = Publication::Document.new(%(<publication><html><baseurl href="https://example.edu/book/"/></html></publication>))
+    result = PublicationFileBuilder.new([ own, nil ], baseurl: "https://pub.example.com/o/1/web/").to_xml
+
+    assert_match(%r{<baseurl href="https://example.edu/book/"/>}, result)
+    assert_no_match(/pub\.example\.com/, result)
+  end
+
   # ---- where the theme's CSS comes from ----
 
   # The CDN has each built-in theme as shipped, so choosing one is not a customization:

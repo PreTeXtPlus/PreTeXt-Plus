@@ -322,7 +322,20 @@ module Publication
     # The file a build at this level is handed -- for the XML view's preview, which is
     # where an author checks what their output will get.
     def file_preview
-      PublicationFileBuilder.new(documents, visibility: project&.visibility).to_xml
+      PublicationFileBuilder.from(self).to_xml
+    end
+
+    # Where the website that this level's output refers readers to is published, as
+    # html/baseurl/@href wants it: absolute, and ending in a slash. nil when there is no
+    # such address -- an account, a project with no website output (every slideshow), or
+    # development, which has no published origin.
+    #
+    # Written whether or not that website is published yet. An author usually builds
+    # before publishing, and the address will not change; without one PreTeXt still draws
+    # the QR codes in a PDF, holding a bare filename that leads nowhere.
+    def baseurl
+      address = website&.published_url
+      "#{address}/" if address
     end
 
     # This level's own XML, parsed, for the XML view to report on.
@@ -330,7 +343,37 @@ module Publication
       owner.publication_document(subscriber: subscriber?)
     end
 
+    protected
+
+      # The components this level builds with, in no particular order; empty for the whole
+      # document.
+      def version_components
+        effective["version"].to_s.split.sort
+      end
+
     private
+
+      # The website output whose pages stand behind this level's links: a website's own, and
+      # for anything else -- a PDF, an EPUB, the project itself -- the best match among the
+      # project's websites.
+      #
+      # The same version components come first, ahead of being published: a student PDF
+      # must not send its readers to the instructor site because that one happened to be
+      # published sooner, and an interactive the other version leaves out has no page there.
+      # Then a published one, then the first the author listed.
+      def website
+        return nil if project.nil?
+        return owner if target_site?(owner)
+
+        project.targets.select(&:site?).each_with_index.min_by { |site, index|
+          same = Settings.new(site).version_components == version_components
+          [ same ? 0 : 1, site.published? ? 0 : 1, index ]
+        }&.first
+      end
+
+      def target_site?(level)
+        level.is_a?(Target) && level.site?
+      end
 
       # The project's uploaded files of one kind, as [filename, title] -- the filename being the
       # asset's own name in the external directory (Content::AttachedFiles#external_filename), which is

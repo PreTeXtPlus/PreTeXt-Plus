@@ -168,6 +168,16 @@ class Target < ApplicationRecord
     current_build&.entry_path || (site? ? "index.html" : output_filename)
   end
 
+  # The address readers reach this output at once it is published, or nil where no
+  # published origin is configured (development). Known before the output is built or
+  # published, since a slug never changes. Host and protocol come from config, never from
+  # a request, so a job may ask. TargetsHelper#target_public_url is what a view links to.
+  def published_url
+    # .presence: an unset config.x key reads as an empty OrderedOptions, not nil.
+    origin = Rails.application.config.x.published_url_options.presence
+    Rails.application.routes.url_helpers.published_url(project, slug, **origin) if origin
+  end
+
   def building?
     IN_FLIGHT.include?(latest_build&.status)
   end

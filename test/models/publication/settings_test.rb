@@ -610,6 +610,83 @@ class Publication::SettingsTest < ActiveSupport::TestCase
     assert_no_match(/visibility/, Publication::Settings.new(@user).file_preview)
   end
 
+  # ---- where the website is published ----
+
+  # What one output's build is told the website's address is.
+  def baseurl_of(owner)
+    ProjectArchiveBuilder.new(@project.reload).publication_ptx(owner)[/<baseurl href="([^"]*)"/, 1]
+  end
+
+  def address_of(target)
+    "http://pub.example.com/o/#{target.project_id}/#{target.slug}/"
+  end
+
+  test "a website is told its own address, published or not" do
+    instructor = targets(:one_instructor)
+    @target.update!(published: true)
+
+    assert_equal address_of(@target), baseurl_of(@target)
+    assert_equal address_of(instructor), baseurl_of(instructor)
+  end
+
+  test "an output that is not a website is told the website's address, not its own" do
+    assert_equal address_of(@target), baseurl_of(targets(:one_print))
+    scorm = @project.targets.create!(name: "LMS package", kind: "scorm")
+    assert_equal address_of(@target), baseurl_of(scorm)
+  end
+
+  test "a published website is chosen over one listed before it" do
+    targets(:one_instructor).update!(published: true)
+
+    assert_equal address_of(targets(:one_instructor)), baseurl_of(targets(:one_print))
+  end
+
+  # A student PDF whose QR codes opened the instructor site would hand out the solutions.
+  test "a website with the same version components is chosen over a published one" do
+    student = { "version" => Publication::Catalog::EMPTY_MARKER }
+    print = targets(:one_print)
+    instructor = targets(:one_instructor)
+    @target.update!(publication_settings: student)
+    print.update!(publication_settings: student)
+    instructor.update!(published: true, publication_settings: { "version" => "solutions hints" })
+    assert_equal address_of(@target), baseurl_of(print)
+
+    print.update!(publication_settings: { "version" => "hints solutions" })
+    @target.update!(published: true)
+    assert_equal address_of(instructor), baseurl_of(print)
+  end
+
+  # Components often tell print from web, so a difference alone rules nothing out.
+  test "a website with other version components is still used when none matches" do
+    targets(:one_print).update!(publication_settings: { "version" => "print" })
+
+    assert_equal address_of(@target), baseurl_of(targets(:one_print))
+  end
+
+  test "the XML view previews the address a build is given" do
+    [ @project, @target, targets(:one_print) ].each do |owner|
+      assert_equal ProjectArchiveBuilder.new(@project).publication_ptx(owner),
+                   Publication::Settings.new(owner).file_preview
+    end
+  end
+
+  test "no address is written where there is none to write" do
+    assert_nil Publication::Settings.new(@user).baseurl
+    assert_nil Publication::Settings.new(targets(:slides_deck)).baseurl
+    assert_no_match(/baseurl/, Publication::Settings.new(@user).file_preview)
+    assert_no_match(/baseurl/, PublicationFileBuilder.for(@project, build: false).to_xml)
+  end
+
+  # Development has no published origin, and a path alone is no use in a QR code.
+  test "no address is written without a published origin" do
+    configured = Rails.application.config.x.published_url_options
+    Rails.application.config.x.published_url_options = nil
+
+    assert_nil baseurl_of(@target)
+  ensure
+    Rails.application.config.x.published_url_options = configured
+  end
+
   # ---- the brand logo, a subscriber-only pick among the project's images ----
 
   test "a subscriber's chosen logo reaches the publication file" do
