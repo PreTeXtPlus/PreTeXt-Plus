@@ -121,7 +121,9 @@ already uses, one level up.
 ## Traps
 
 - **The UUID must keep resolving forever.** Asset refs inside already-built HTML and share
-  links in syllabi both carry it. `find_by_public_id!` accepting both forms is not a
+  links in syllabi both carry it, and so do the QR codes and data file links of every PDF
+  built with an `html/baseurl` (see [publication-settings.md](publication-settings.md)),
+  some of them on paper. `find_by_public_id!` accepting both forms is not a
   migration convenience — it is permanent.
 - **Collisions need a retry.** Rescue the unique-index violation and re-roll. Birthday risk
   at this scale is negligible, but "negligible" is not "handled".
