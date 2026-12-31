@@ -135,7 +135,8 @@ interface editorProps {
   commonDocinfo?: string; // User-level common docinfo/preamble XML
   useCommonDocinfo?: boolean; // Use common docinfo for this project
   onUseCommonDocinfoChange?: (value: boolean) => void;
-  onCommonDocinfoChange?: (value: string) => void;
+  projectDescription?: string; // Offered as the document's description
+  defaultBlurb?: string; // The description a new docinfo starts with
   onContentChange: (
     value: string | undefined,
     meta?: EditorContentChange,
@@ -159,22 +160,23 @@ interface editorProps {
   ) => void;
 }
 
-interface DocinfoEditorCloseValue {
+interface DocumentSettingsValue {
   docinfo: string;
-  commonDocinfo: string;
+  language: string;
   useCommonDocinfo: boolean;
 }
 
-interface DocinfoEditorProps {
-  docinfo: string;
-  onClose: (value: DocinfoEditorCloseValue | undefined) => void;
-  showCommonDocinfoControls?: boolean;
+interface DocumentSettingsDialogProps extends DocumentSettingsValue {
   commonDocinfo?: string;
-  initialUseCommonDocinfo?: boolean;
+  rootType?: "book" | "article" | "slideshow";
+  projectDescription?: string;
+  defaultBlurb?: string;
+  onSave: (value: DocumentSettingsValue) => void;
+  onClose: () => void;
 }
 ```
 
-`DocinfoEditor` is exported for host apps that want to edit user-level common docinfo directly.
+`DocumentSettingsDialog` is what File → Document Settings opens: the project's `<docinfo>` and its language.
 
 For LaTeX-authored documents, the editor derives previewable PreTeXt on the fly. The simple preview remains read-only for the LaTeX source project; visual editing becomes available in the new PreTeXt copy your app creates.
 

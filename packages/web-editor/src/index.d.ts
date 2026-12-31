@@ -109,8 +109,10 @@ export interface editorProps {
   useCommonDocinfo?: boolean;
   /** Called when the project-level common docinfo selection changes. */
   onUseCommonDocinfoChange?: (value: boolean) => void;
-  /** Called when the user edits common docinfo from the project dialog. */
-  onCommonDocinfoChange?: (value: string) => void;
+  /** The host's description of the project, offered as the document's. */
+  projectDescription?: string;
+  /** The description a new project's docinfo starts with, shown as not written yet. */
+  defaultBlurb?: string;
   /**
    * Called whenever the source content changes.
    * @param value - The new source string.
@@ -163,18 +165,19 @@ export function LivePreview(props: any): React.JSX.Element;
 
 export function FeedbackLink(props: any): React.JSX.Element;
 
-export interface DocinfoEditorCloseValue {
+export interface DocumentSettingsValue {
   docinfo: string;
-  commonDocinfo: string;
+  language: string;
   useCommonDocinfo: boolean;
 }
 
-export interface DocinfoEditorProps {
-  docinfo: string;
-  onClose: (value: DocinfoEditorCloseValue | undefined) => void;
-  showCommonDocinfoControls?: boolean;
+export interface DocumentSettingsDialogProps extends DocumentSettingsValue {
   commonDocinfo?: string;
-  initialUseCommonDocinfo?: boolean;
+  rootType?: "book" | "article" | "slideshow";
+  projectDescription?: string;
+  defaultBlurb?: string;
+  onSave: (value: DocumentSettingsValue) => void;
+  onClose: () => void;
 }
 
-export function DocinfoEditor(props: DocinfoEditorProps): React.JSX.Element;
+export function DocumentSettingsDialog(props: DocumentSettingsDialogProps): React.JSX.Element;

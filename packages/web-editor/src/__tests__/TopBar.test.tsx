@@ -34,7 +34,6 @@ function renderWithStore(props: Partial<TopBarProps> = {}) {
     assetInsert: noop,
     snippetInsert: noop,
     updateTitle: (title) => store.getState().setTitle(title),
-    updateLanguage: (language) => store.getState().setLanguage(language),
     feedbackSubmit: noop,
   });
   store.getState().syncState({ hasFeedback: true });
@@ -44,7 +43,7 @@ function renderWithStore(props: Partial<TopBarProps> = {}) {
     sourceFormat: "pretext",
     onContentChange: vi.fn(),
     onOpenImport: vi.fn(),
-    onOpenDocinfoEditor: vi.fn(),
+    onOpenDocumentSettings: vi.fn(),
     onShowFullSource: vi.fn(),
     menuState: null,
     ...props,
@@ -90,7 +89,6 @@ describe("TopBar", () => {
       "Edit",
       "Insert",
       "Tools",
-      "Language",
       "Help & Feedback",
     ]);
 
@@ -116,41 +114,22 @@ describe("TopBar", () => {
     expect(screen.getByText("✏️")).toBeInTheDocument();
   });
 
-  it("shows the title and a Language menu", () => {
+  it("shows the title above the menus", () => {
     renderWithStore();
     expect(screen.getByText("My Document")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Language" })).toBeInTheDocument();
-  });
-
-  it("picks a language from the Language menu", async () => {
-    const user = userEvent.setup();
-    renderWithStore();
-    await user.click(screen.getByRole("button", { name: "Language" }));
-    const current = screen.getByRole("menuitemcheckbox", {
-      name: "English (United States)",
-    });
-    expect(current).toHaveAttribute("aria-checked", "true");
-    await user.click(
-      screen.getByRole("menuitemcheckbox", { name: "German (Germany)" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Language" }));
-    expect(
-      screen.getByRole("menuitemcheckbox", { name: "German (Germany)" }),
-    ).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("disables the Language menu when readOnly", () => {
-    renderWithStore({ readOnly: true });
-    expect(screen.getByRole("button", { name: "Language" })).toBeDisabled();
-  });
-
-  it("places Language on the lower menu row, to the right of Tools", () => {
-    renderWithStore();
     const names = screen
       .getByRole("menubar", { name: "Editor actions" })
       .querySelectorAll("button");
-    const labels = Array.from(names).map((b) => b.textContent);
-    expect(labels).toEqual(["File", "Edit", "Insert", "Tools", "Language"]);
+    expect(Array.from(names).map((b) => b.textContent)).toEqual(["File", "Edit", "Insert", "Tools"]);
+  });
+
+  it("opens the document settings, where the language is, from the File menu", async () => {
+    const user = userEvent.setup();
+    const onOpenDocumentSettings = vi.fn();
+    renderWithStore({ onOpenDocumentSettings });
+    await user.click(screen.getByRole("button", { name: "File" }));
+    await user.click(screen.getByRole("menuitem", { name: "Document Settings…" }));
+    expect(onOpenDocumentSettings).toHaveBeenCalledOnce();
   });
 
   it("shows a static titleOverride instead of the editable title", () => {

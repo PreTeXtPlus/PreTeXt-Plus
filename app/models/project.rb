@@ -387,6 +387,7 @@ class Project < ApplicationRecord
   end
 
   DEFAULT_DOCINFO = File.read Rails.root.join("app", "default_docs", "docinfo.xml")
+  DEFAULT_BLURB = Nokogiri::XML(DEFAULT_DOCINFO).at_xpath("/docinfo/blurb").text.squish.freeze
 
   TRYIT_DOCINFO = File.read Rails.root.join("app", "default_docs", "tryit", "docinfo.xml")
   TRYIT_ROOT_SOURCE = File.read Rails.root.join("app", "default_docs", "tryit", "root.tex")

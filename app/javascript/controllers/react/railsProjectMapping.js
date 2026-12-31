@@ -480,6 +480,8 @@ export function toEditorFile(rec) {
  * @property {string} [docinfo]
  * @property {string} [common_docinfo]
  * @property {boolean} [use_common_docinfo]
+ * @property {string|null} [description]
+ * @property {string} [default_blurb]
  * @property {string} [publication]
  * @property {string} [document_type]
  * @property {string} [language]
@@ -499,6 +501,8 @@ export function toEditorFile(rec) {
  * @property {string} commonDocinfo
  * @property {string} publication The project's resolved publication file, for the live preview.
  * @property {boolean} useCommonDocinfo
+ * @property {string} projectDescription - the project page's description, offered as the document's
+ * @property {string|undefined} defaultBlurb - the `<blurb>` every new project starts with
  * @property {string} language
  * @property {"article"|"book"|"slideshow"} projectType
  * @property {EditorDivision[]} divisions
@@ -534,6 +538,8 @@ export function railsToEditorState(json) {
     docinfo: json.docinfo ?? "",
     commonDocinfo: json.common_docinfo ?? "",
     useCommonDocinfo: json.use_common_docinfo ?? false,
+    projectDescription: json.description ?? "",
+    defaultBlurb: json.default_blurb,
     publication: json.publication ?? "",
     language: json.language ?? DEFAULT_LANGUAGE,
     projectType,

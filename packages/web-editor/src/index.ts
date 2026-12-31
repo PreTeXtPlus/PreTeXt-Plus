@@ -225,11 +225,11 @@ export type { SaveStatus } from "./components/SaveStatusIndicator";
 //export { VisualEditor } from "@pretextbook/visual-editor";
 export { default as LivePreview } from "./components/LivePreview";
 export { default as FeedbackLink } from "./components/FeedbackLink";
-export { default as DocinfoEditor } from "./components/DocinfoEditor";
+export { default as DocumentSettingsDialog } from "./components/documentSettings/DocumentSettingsDialog";
 export type {
-  DocinfoEditorProps,
-  DocinfoEditorCloseValue,
-} from "./components/DocinfoEditor";
+  DocumentSettingsDialogProps,
+  DocumentSettingsValue,
+} from "./components/documentSettings/DocumentSettingsDialog";
 export { postToIframe } from "./components/postToIframe";
 // PreTeXt diagnostics fetch their RELAX NG grammar from jsDelivr by default;
 // a host that needs to self-host (offline use, a strict CSP) redirects it.

@@ -87,8 +87,8 @@ await newContext();
 // that hidden copy.
 const target = (sel) => page.locator(sel).filter({ visible: true }).first();
 
-// The code editor is the visible Monaco instance; hidden ones (a closed
-// docinfo editor, a pane kept mounted under a form) are skipped.
+// The code editor is the first visible Monaco instance; hidden ones (such as
+// a pane kept mounted under a form) are skipped.
 const EDITOR = `globalThis.monaco?.editor.getEditors().find((e) => e.getDomNode()?.offsetParent)`;
 
 // Built as one expression string rather than an in-page `new Function`, which

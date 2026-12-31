@@ -118,6 +118,14 @@ describe("railsToEditorState", () => {
     expect(railsToEditorState(project({ document_type: "zzz" })).projectType).toBe("article");
   });
 
+  it("carries what the document settings offer as a description", () => {
+    const state = railsToEditorState({ description: "Whippets.", default_blurb: "Starter." });
+
+    expect(state.projectDescription).toBe("Whippets.");
+    expect(state.defaultBlurb).toBe("Starter.");
+    expect(railsToEditorState({ description: null }).projectDescription).toBe("");
+  });
+
   it("supplies the defaults Rails may send as null", () => {
     const state = railsToEditorState({});
 
