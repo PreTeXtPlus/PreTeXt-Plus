@@ -10,7 +10,7 @@ import type { GeneratorWorkerResponse } from "../../workerProtocol";
  * in the Rails app, which `script/build-prefig-wasm.sh` produces). The worker
  * checks the loaded engine reports it, so a stale vendored build is noticed.
  */
-export const PREFIG_WASM_VERSION = "0.8.1";
+export const PREFIG_WASM_VERSION = "0.8.2";
 
 /**
  * The engine's files, keyed so in the host's `assetUrls`: wasm-pack's `--target web` output
@@ -31,7 +31,8 @@ export type PrefigureWorkerRequest =
   | { type: "load"; token: number; glueUrl: string; wasmUrl: string; brailleUrl?: string }
   /**
    * `tactile`: PreFigure's tactile output — braille labels, sized for embossing.
-   * `files`: the data files the source reads, by the name it reads them by.
+   * `files`: the data files the source reads, by the name it reads them by; one
+   * kept as an upload has no `text`.
    */
   | {
       type: "render";

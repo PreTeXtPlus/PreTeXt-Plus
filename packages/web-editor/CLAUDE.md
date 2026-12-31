@@ -377,13 +377,12 @@ build input.
   (`runtimeFor`), started when a generated asset's pane mounts; renders are
   latest-wins. `__tests__/prefigureWasm.test.ts` drives the real engine through
   the worker handler with a stub host.
-- **PreFigure's engine has no disk**, and draws an empty plot rather than report a missing
-  file. `RenderOptions.files` carries the data files the source reads, and
-  `prefigure/worker/readData.ts` writes each `<read>` as a `<definition>` before the engine
-  sees it. It reads a csv as a build's *Python* PreFigure does, which is not how the browser's
-  engine would: it throws where a build would stop, and returns a note
-  (`RenderResult.notes`, shown under the picture) where one would go wrong quietly. It is to
-  be removed once the engine can ask the page for a file. The files are part of the render
+- **PreFigure's engine has no disk**, so it asks its host for the files a diagram reads
+  (`readFile`), and has no terminal, so it tells the host what is wrong with a diagram that
+  it draws all the same (`log`). `prefigure/worker/handler.ts` answers from
+  `RenderOptions.files`, the data files the source reads, and returns what the engine said as
+  notes (`RenderResult.notes`, shown under the picture), reworded only for an upload or a
+  picture, which the preview hasn't got and a build has. The files are part of the render
   input (`fileInputsFor`), after the docinfo elements; the expressions that find them are
   repeated in Rails' `GeneratedAssetBehavior` and must match.
 - `tikz/` is TeX, the text of a `<latex-image>`, in a buffer of the `tex`

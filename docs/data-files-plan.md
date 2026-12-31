@@ -5,8 +5,7 @@ download, a csv a program reads, a dataset a PreFigure diagram plots. PreTeXt al
 to be a file beside the source or text typed into it, and this covers both.
 
 **Status:** All three stages are built, 2026-12-26: files, their panel and download links
-(1), data for programs (2), and data for PreFigure diagrams (3). What stage 3 does in place
-of a change to PreFigure is under [When PreFigure can ask](#when-prefigure-can-ask).
+(1), data for programs (2), and data for PreFigure diagrams (3).
 
 ## The model
 
@@ -129,12 +128,11 @@ Worth reporting upstream; none of it changes this plan.
    `<pre source>`, for the reasons above. A downloaded project includes it from the one
    copy in `assets/data/` with `xi:include`, so editing that file changes the link, the
    program and the diagram together (the diagram once its note is edited too, see Stage 3).
-6. **2026-12-26: the editor gives PreFigure's browser engine the data itself**, by writing
-   each file into the source it renders, rather than waiting for a change to PreFigure. The
-   change is still wanted, and would let that code go.
-7. **The preview reads a csv as a build does, not as the browser's engine would.** The two
-   differ, and a picture that looks right here and comes out blank in a build is worse than
-   an error.
+6. **2026-12-31: PreFigure's browser engine asks for the data itself.** PreFigure 0.8.2 has
+   the change we proposed ([#115](https://github.com/davidaustinm/prefigure/pull/115)). Until
+   then the editor wrote each file into the source it rendered, with a csv reader of its own.
+7. **How a csv is read is PreFigure's business, here as in a build.** Where its browser engine
+   and its Python differ, the fix belongs in PreFigure.
 
 ## Stage 1: files, panel, download links
 
@@ -213,19 +211,18 @@ them. "Use as" offers the `<read>` to copy, and deleting the file says which ima
 **Renaming.** A diagram names the file, not its ID, so a new *file name* is written into
 every `<read>` of the old one, in images and in figures written out in the document.
 
-**The preview.** Each `<read>` is replaced by the `<definition>` it amounts to before the
-engine sees it. The three iris examples and `read_scatter` in PreFigure draw what
-its own snapshots show. 5,000 rows took 89 ms and 50,000 rows (833 KB) took 727 ms.
+**The preview.** PreFigure's browser engine asks the worker for each file, which answers from
+those sent with the render (`generators/prefigure/worker/handler.ts`). What the engine reports,
+such as a file it can't find, is shown under the picture, and the rest of the diagram is drawn.
 
-What PreFigure 0.8.1's Python does with an awkward csv, found by running it on 13 of them,
-and what the preview does:
+A csv that is not quite right comes out differently in the preview and in a build, which uses
+PreFigure's Python. Found by running both on the same files (PreFigure 0.8.2):
 
 | In the file | In a build | In the preview |
 | --- | --- | --- |
-| A blank line, even the last; a row with too few values; nothing, or only a header | The diagram is not drawn | An error saying so, with the line |
-| One value in a column that is not a number | The whole column is text, and points are lost or misplaced | Drawn the same way, with a note naming the line |
-| A space beside a column name | It is part of the name | The same, with a note |
-| Too many values in a row | They are ignored | The same |
+| A blank line, even the last; a row with too few values | No data is drawn | The other rows are drawn. A note says a point is wrong, but not which, and there is none for a blank last line |
+| One value in a column that is not a number | The whole column is text, and points are lost or misplaced | The other rows are drawn, with the same note |
+| A space beside a number, as in `1, 2`; an apostrophe in a word | Read as you would expect | Rows are lost, with the same note: a mistake in PreFigure 0.8.2 |
 
 **The stored picture's digest** includes the name and text of each file the source reads, in
 `renderInput.ts` and `Content#render_input` alike. For a diagram that reads none it is what
@@ -236,18 +233,6 @@ file's MD5, so a changed file is drawn again. Checked with a real build in both 
 archive. In a downloaded project the author edits the csv themselves, and has to edit the
 note as well, which is what it tells them.
 
-### When PreFigure can ask
-
-PreFigure's browser engine does not report a file it cannot find: it draws an empty plot.
-It already asks the page for typeset labels, and could ask for a file's contents the same
-way, which would help PreFigure's own playground as much as this editor. Then:
-
-- `generators/prefigure/worker/readData.ts` goes, and the worker answers the engine from the
-  files it is sent with each render, which nothing else would have to change for.
-- Its checks are worth keeping in some form for as long as the engine's two builds read a
-  csv differently, either here or as a fix in PreFigure to one of them.
-- An `<image source>` in a diagram, which the preview leaves out and says so, could be drawn.
-
 ## Not done
 
 - Renaming a file does not rewrite a path typed by hand (`source="data/old.csv"`), nor the
@@ -256,8 +241,9 @@ way, which would help PreFigure's own playground as much as this editor. Then:
 - **Redrawing every diagram that reads a changed file.** Only the one on show is drawn. The
   others keep their old picture in the document preview until they are opened. Builds are
   right.
-- An uploaded csv (over 1 MB, or not UTF-8) in a diagram's preview, which has only the text
-  of text files. A build reads it.
+- An uploaded csv (over 1 MB, or not UTF-8) or a picture (`<image source>`) in a diagram's
+  preview, which has only the text of text files. A build has them. The engine would take their
+  bytes (`readFile` may return a `Uint8Array`), so this needs only a way to fetch them.
 - **Data for TikZ.** Core gives it the data directory, and the browser engine takes files
   (`latex()` has a `files` option in mp-tikz-wasm 0.5.0), so it could be added as a
   `GeneratorDataFiles`. Read from the engine's code, not tried. Core gives Asymptote and Sage
