@@ -18,10 +18,11 @@ import {
   createSnippet,
   keepAssetOutput,
 } from "./localRecords";
-import { railsDivisionToEditor } from "./railsProjectMapping";
+import { railsAssetToEditor, railsDivisionToEditor } from "./railsProjectMapping";
 import { buildHelpMenu } from "./helpEntries";
 import { TOOLS_ENTRIES } from "./toolsEntries";
 
+/** @typedef {import("./railsProjectMapping").RailsAsset} RailsAsset */
 /** @typedef {import("./railsProjectMapping").RailsDivision} RailsDivision */
 
 // The anonymous demo of the editor. The project lives in the web-editor's own
@@ -33,7 +34,7 @@ import { TOOLS_ENTRIES } from "./toolsEntries";
 /**
  * The engine URLs are those of EditorConfig in ./editor.jsx.
  * @typedef {Object} TryItConfig
- * @property {{title?: string, docinfo?: string, divisions?: RailsDivision[]}} project
+ * @property {{title?: string, docinfo?: string, divisions?: RailsDivision[], assets?: RailsAsset[]}} project
  * @property {string} [csrfToken]
  * @property {string} [rootPath]
  * @property {string} [newUserPath]
@@ -73,6 +74,7 @@ function TryItApp({ config }) {
       title: project.title ?? "",
       docinfo: project.docinfo ?? "",
       divisions,
+      assets: (project.assets ?? []).map(railsAssetToEditor),
       rootDivisionId: (project.divisions ?? []).find((d) => d.is_root)?.ref ?? divisions[0]?.xmlId ?? "",
     };
     // The checker reads its words again each time it registers (on mount, and
@@ -108,7 +110,7 @@ function TryItApp({ config }) {
       projectType="article"
       divisions={state.divisions}
       rootDivisionId={state.rootDivisionId}
-      projectAssets={NO_RECORDS}
+      projectAssets={state.assets}
       projectSnippets={NO_RECORDS}
       projectExercises={NO_RECORDS}
       projectFiles={NO_RECORDS}
