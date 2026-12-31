@@ -117,30 +117,56 @@ describe.skipIf(!existsSync(binary))("the vendored PreFigure engine", () => {
     expect(stubHost.math).not.toContain("x^2");
   }, 30_000); // Loading the braille tables takes seconds, and more on a busy machine.
 
-  // The engine has no disk: without the rows written in, this diagram comes out with no
-  // points in it and no word of why.
-  it("plots a data file, and stops at one it hasn't got", async () => {
-    const source = `<diagram dimensions="(300,300)" margins="5">
-  <read filename="iris.csv" name="iris" string-columns="['species']"/>
-  <definition>wide=filter(iris, 'petal width', 'species', 'Iris-setosa')</definition>
+  const plot = (reads: string) => `<diagram dimensions="(300,300)" margins="5">
+  ${reads}
   <coordinates bbox="(0,0,8,8)">
     <scatter data="iris" x="petal length" y="petal width" filter="('species', 'Iris-setosa')"/>
-    <histogram data="wide" min="0" max="4" bins="2"/>
+    <rectangle at="after" lower-left="(5,5)" dimensions="(1,1)"/>
   </coordinates>
 </diagram>`;
+  const readIris = `<read filename="iris.csv" name="iris" string-columns="['species']"/>`;
+
+  it("plots a data file it asks for", async () => {
     const text = "petal length,petal width,species\n1.4,0.2,Iris-setosa\n1.3,3,Iris-setosa\n4.7,1.4,Iris-versicolor\n";
+    const source = plot(readIris);
     const [response] = await run({ type: "render", token: 6, source, macros: "", files: [{ name: "iris.csv", text }] });
     expect(response.type).toBe("rendered");
     if (response.type !== "rendered") return;
     expect(response.svg.match(/<circle/g)).toHaveLength(2);
     expect(response.notes).toBeUndefined();
+  });
 
-    const [missing] = await run({ type: "render", token: 7, source, macros: "" });
-    expect(missing).toMatchObject({ type: "failed", message: expect.stringContaining("no data file with that name") });
+  it("draws the rest of a diagram whose file is missing, and passes on what it says", async () => {
+    const [missing] = await run({ type: "render", token: 7, source: plot(readIris), macros: "" });
+    expect(missing).toMatchObject({ type: "rendered", svg: expect.stringContaining("after") });
+    if (missing.type !== "rendered") return;
+    expect(missing.svg).not.toContain("<circle");
+    expect(missing.notes).toContain("Unable to read the data file iris.csv");
+    expect(new Set(missing.notes).size).toBe(missing.notes!.length);
+  });
 
-    const gap = text.replace("4.7,1.4", "4.7,");
-    const [noted] = await run({ type: "render", token: 8, source, macros: "", files: [{ name: "iris.csv", text: gap }] });
-    expect(noted).toMatchObject({ type: "rendered", notes: [expect.stringContaining("line 4, where it is blank")] });
+  it("says that a build will have what is kept as an upload", async () => {
+    const source = plot(readIris);
+    const [response] = await run({ type: "render", token: 8, source, macros: "", files: [{ name: "iris.csv" }] });
+    expect(response).toMatchObject({
+      type: "rendered",
+      notes: expect.arrayContaining([
+        "iris.csv is left out of this preview. It will be in the diagram when you build.",
+      ]),
+    });
+  });
+
+  it("leaves out a picture, and says that a build will have it", async () => {
+    const source = `<diagram dimensions="(300,300)"><coordinates bbox="(0,0,8,8)">
+  <image source="photo.png" lower-left="(1,1)" dimensions="(1,1)"><circle center="(0,0)" radius="1"/></image>
+  <rectangle at="after" lower-left="(5,5)" dimensions="(1,1)"/>
+</coordinates></diagram>`;
+    const [response] = await run({ type: "render", token: 9, source, macros: "" });
+    expect(response).toMatchObject({
+      type: "rendered",
+      svg: expect.stringContaining("after"),
+      notes: ["photo.png is left out of this preview. It will be in the diagram when you build."],
+    });
   });
 
   it("reports a malformed diagram as the engine's own message", async () => {

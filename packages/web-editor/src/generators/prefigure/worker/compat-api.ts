@@ -29,6 +29,7 @@ import "@mathjax/src/mjs/input/tex/newcommand/NewcommandConfiguration.js";
 import "@mathjax/src/mjs/input/tex/noundefined/NoUndefinedConfiguration.js";
 import "@mathjax/src/mjs/input/tex/boldsymbol/BoldsymbolConfiguration.js";
 import "@mathjax/src/mjs/input/tex/color/ColorConfiguration.js";
+import "./math-fonts";
 
 const TEX_PACKAGES = ["base", "ams", "newcommand", "noundefined", "boldsymbol", "color"];
 

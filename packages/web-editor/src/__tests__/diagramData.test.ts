@@ -1,11 +1,11 @@
 /**
- * Data files in PreFigure diagrams: how a source names them, what a preview's engine
- * is given in place of a `<read>`, and the note that makes a build draw again.
+ * Data files in PreFigure diagrams: how a source names them, which go to a preview's
+ * engine (`prefigureWasm.test.ts` has what it does with them), and the note that
+ * makes a build draw again.
  */
 import { describe, it, expect } from "vitest";
-import { generators, renderInputFor, fileInputsFor, type DiagramFile } from "../generators";
+import { generators, renderInputFor, fileInputsFor } from "../generators";
 import { readFileNames, tableName } from "../generators/prefigure/dataFiles";
-import { writeInDataFiles } from "../generators/prefigure/worker/readData";
 import {
   addFileToAsset,
   assetsUsingFile,
@@ -96,103 +96,6 @@ describe("a renamed file", () => {
     expect(renameFileInPretext(pretext("a.csv"), "a.png", "b.png")).toBe(pretext("a.csv"));
     expect(filesUsedInPretext(pretext("a.csv"))).toEqual(["a.csv"]);
     expect(filesUsedInPretext(`<!-- ${pretext("a.csv")} -->`)).toEqual([]);
-  });
-});
-
-/** The definition a `<read>` of `text` becomes, unescaped, and the notes made. */
-const reading = (text: string, attributes = "") => {
-  const { source, notes } = writeInDataFiles(`<diagram><read filename="t.csv" name="t" ${attributes}/></diagram>`, [
-    { name: "t.csv", text },
-  ]);
-  const definition = /^<diagram><definition substitution="no">t = \{(.*)\}<\/definition><\/diagram>$/s.exec(source)?.[1];
-  return { table: definition?.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"), notes };
-};
-
-// Every expectation here is what PreFigure 0.8.1's Python, the engine of a real
-// build, does with the same file.
-describe("the data a preview's engine is given", () => {
-  it("is a table of the columns, numbers as numbers and the rest as text", () => {
-    expect(reading("a,b c,d\n0,1.50,x\n-2,1e3,it's\n")).toEqual({
-      table: "'a': [0, -2], 'b c': [1.5, 1000], 'd': ['x', 'it\\'s']",
-      notes: [],
-    });
-    expect(reading("a,b\n 1_0 ,+.5\n-inf,NaN").table).toBe("'a': [10, -inf], 'b': [0.5, inf-inf]");
-  });
-
-  it("keeps the columns named as text as they are", () => {
-    expect(reading("id,n\n007,1\n8,2\n", `string-columns="['id']"`).table).toBe("'id': ['007', '8'], 'n': [1, 2]");
-  });
-
-  it("reads the separator and quotation mark the <read> names", () => {
-    expect(reading('a\t"b\tc"\n1\t"say ""hi"""\n', `delimiter="&#9;" quotechar='"'`).table).toBe(
-      "'a': [1], 'b\\tc': ['say \"hi\"']",
-    );
-    expect(reading("a,b\n1,'x,\ny'\n").table).toBe("'a': [1], 'b': ['x,\\ny']");
-  });
-
-  it("carries what an expression could trip on", () => {
-    expect(reading("a,b\nx^2,c\\d\n<&>,p=q\n").table).toBe("'a': ['x^2', '<&>'], 'b': ['c\\\\d', 'p＝q']");
-  });
-
-  it("makes a column with one odd value text, as a build does, and says so when it is mostly numbers", () => {
-    expect(reading("a,b\n0,1\n1,\n2,0\n")).toEqual({
-      table: "'a': [0, 1, 2], 'b': ['1.0', '', '0.0']",
-      notes: ["The “b” column of t.csv is read as text, not numbers, because of line 3, where it is blank."],
-    });
-    expect(reading("a\n1\n2\nNA\n").notes[0]).toContain("line 4, where it says “NA”");
-    expect(reading("a\nx\ny\n3\n")).toEqual({ table: "'a': ['x', 'y', '3.0']", notes: [] });
-    expect(reading("a\n1e20\n0.00001\nx\n").table).toBe("'a': ['1e+20', '1e-05', 'x']");
-  });
-
-  it("points out a space in a column's name", () => {
-    expect(reading("a, b\n1, 2\n")).toEqual({
-      table: "'a': [1], ' b': [2]",
-      notes: ["There is a space at the start of the column name “ b” in t.csv, and it is part of the name."],
-    });
-  });
-
-  it("ignores values past the last column", () => {
-    expect(reading("a,b\n0,1,7\n").table).toBe("'a': [0], 'b': [1]");
-  });
-
-  it.each([
-    ["a blank line", "a,b\n0,1\n\n2,0\n", "Line 3 of t.csv is blank"],
-    ["a blank line at the end", "a,b\n0,1\n\n", "Line 3 of t.csv is blank"],
-    ["a short line", "a,b\n0,1\n1\n", "Line 3 of t.csv has 1 value, but the first line names 2 columns"],
-    ["the right line after one with a break in it", "a,b\n'x\ny',1\n1\n", "Line 4 of t.csv has 1 value"],
-    ["an empty file", "", "t.csv is empty"],
-    ["nothing but names", "a,b\n", "t.csv has only one line"],
-    ["a quotation mark left open", "a,b\n0,'tis\n1,2\n", "opens a value on line 2 of t.csv and is never closed"],
-  ])("stops, as a build would, at %s", (_, text, message) => {
-    expect(() => reading(text)).toThrow(message);
-  });
-
-  it("stops at a <read> that can't work", () => {
-    const read = (tag: string, files: DiagramFile[] = [{ name: "t.csv", text: "a\n1\n" }]) => () =>
-      writeInDataFiles(tag, files);
-    expect(read('<read name="t"/>')).toThrow("which file to read");
-    expect(read('<read filename="t.csv"/>')).toThrow('needs a name for the data');
-    expect(read('<read filename="t.csv" name="my-t"/>')).toThrow("needs a name for the data");
-    expect(read('<read filename="t.csv" name="t" type="json"/>')).toThrow("as a csv file");
-    expect(read('<read filename="t.csv" name="t" delimiter="\\t"/>')).toThrow('delimiter="&#9;"');
-    expect(read('<read filename="gone.csv" name="t"/>')).toThrow("the project has no data file with that name");
-    expect(read('<read filename="t.csv" name="t"/>', [{ name: "t.csv" }])).toThrow("kept as an upload");
-  });
-
-  it("leaves everything else, and the line numbers, as they were", () => {
-    const source = '<diagram>\n<!-- <read filename="x"/> -->\n<read\n filename="t.csv"\n name="t">\n</read>\n<grid/>\n</diagram>';
-    const { source: written } = writeInDataFiles(source, [{ name: "t.csv", text: "a\n1\n" }]);
-    expect(written).toBe(
-      '<diagram>\n<!-- <read filename="x"/> -->\n' +
-        `<definition substitution="no">t = {'a': [1]}</definition>\n\n\n\n<grid/>\n</diagram>`,
-    );
-    expect(writeInDataFiles("<diagram/>", [])).toEqual({ source: "<diagram/>", notes: [] });
-  });
-
-  it("leaves out a picture the engine has no way to fetch, which would stop it, and says so", () => {
-    const { source, notes } = writeInDataFiles('<diagram><image source="photo.png"/><grid/></diagram>', []);
-    expect(source).toBe("<diagram><grid/></diagram>");
-    expect(notes).toEqual(["photo.png is left out of this preview. It will be in the diagram when you build."]);
   });
 });
 

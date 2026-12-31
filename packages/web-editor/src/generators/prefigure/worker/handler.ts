@@ -10,13 +10,14 @@
  * URL the host serves it at with a dynamic `import()` of a computed string,
  * which no bundler follows, and the binary's URL is handed to the glue's `init`.
  * What the engine cannot do itself — typeset TeX labels, measure text, write
- * braille — it asks the host object for (`./compat-api.ts`). Braille comes from
+ * braille — it asks the host object for (`./compat-api.ts`), and so too the data
+ * files a diagram reads, which come with each render. It tells the host what is
+ * wrong with a diagram that it draws all the same. Braille comes from
  * a module of its own (`../braille`), imported by URL like the glue, and only
  * when a tactile render is first asked for.
  */
 import type { BrailleTranslator } from "../braille";
 import type { PrefigureWorkerRequest, PrefigureWorkerResponse } from "./protocol";
-import { writeInDataFiles } from "./readData";
 import { PREFIG_WASM_VERSION } from "./protocol";
 
 /**
@@ -31,7 +32,10 @@ export interface PrefigWasmModule {
   build_from_string(format: "svg" | "tactile", source: string): { svg: string; annotations: string | null };
 }
 
-/** What the engine calls back into (`packages/prefig-wasm/src/host.rs`). */
+/**
+ * What the engine calls back into (`packages/prefig-wasm/src/host.rs`), besides
+ * the `readFile` and `log` that `loadEngine` adds.
+ */
 export interface PrefigHostApi {
   measure_text(text: string, fontString: string): [number, number, number];
   translate_text(text: string, typeform: number[]): string;
@@ -60,6 +64,25 @@ interface Engine {
   host: PrefigHostApi;
   /** Where the braille module is served, when the host serves it. */
   brailleUrl: string | undefined;
+}
+
+type RenderRequest = Extract<PrefigureWorkerRequest, { type: "render" }>;
+
+/** What the render under way can read, and what the engine has said about it. */
+let files: NonNullable<RenderRequest["files"]> = [];
+let messages: string[] = [];
+
+/**
+ * What to tell the author. The engine's own words, except about a file that it
+ * can't have here and a build can: one kept as an upload, as every picture is,
+ * since a render is sent only the text of text files.
+ */
+function noteOf(message: string): string {
+  const [, kind, name] = /^Unable to read the (data|image) file (.+)$/.exec(message) ?? [];
+  if (kind === "image" || files.some((file) => file.name === name && file.text === undefined)) {
+    return `${name} is left out of this preview. It will be in the diagram when you build.`;
+  }
+  return message;
 }
 
 let engine: Engine | null = null;
@@ -111,7 +134,12 @@ async function loadEngine(
   }
   progress("Loading MathJax…");
   const host = await deps.createHostApi();
-  wasm.set_host_api(host);
+  wasm.set_host_api(
+    Object.assign(host, {
+      readFile: (name: string) => files.find((file) => file.name === name)?.text,
+      log: (_level: "error" | "warning", message: string) => void messages.push(message),
+    }),
+  );
   return { wasm, host, brailleUrl };
 }
 
@@ -151,14 +179,17 @@ export async function handlePrefigureWorkerRequest(
     if (request.tactile) {
       await loadBraille(engine, (message) => post({ type: "progress", token, message }), resolved);
     }
-    const { source, notes } = writeInDataFiles(request.source, request.files ?? []);
+    files = request.files ?? [];
+    messages = [];
     engine.host.setMacros(request.macros);
-    const result = engine.wasm.build_from_string(request.tactile ? "tactile" : "svg", source);
+    const result = engine.wasm.build_from_string(request.tactile ? "tactile" : "svg", request.source);
     // An empty string means it found no <diagram>.
     if (!result.svg) {
       fail("PreFigure produced no diagram. Is there a <diagram> element?");
       return;
     }
+    // One mistake can be reported for every point of a graph.
+    const notes = [...new Set(messages.map(noteOf))];
     post({
       type: "rendered",
       token,
