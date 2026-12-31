@@ -21,7 +21,7 @@ import { registerConfiguredSpellCheck } from "./spellcheck";
  * looks for `\begin{document}` and treats the text as a whole document if it
  * finds one, a body fragment if not.  A division buffer is the latter, so only
  * body rules fire — which is what we want, since a division has no preamble of
- * its own (that lives in the docinfo, edited from "Edit Preamble").
+ * its own (that lives in the docinfo, edited in the document settings).
  *
  * Code actions come off the flavor interface, which declares them (optional,
  * since a flavor with no legacy dialect behind it omits them). The fixes come

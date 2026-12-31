@@ -1395,6 +1395,18 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "<docinfo><macros>\\newcommand{\\R}{\\mathbb{R}}</macros></docinfo>", json["common_docinfo"]
   end
 
+  test "json includes what the document settings say of the description" do
+    @project.update_column(:description, "All about whippets.")
+
+    get project_url(@project, format: :json)
+    json = response.parsed_body
+
+    assert_equal "All about whippets.", json["description"]
+    # The text of the <blurb> a new project starts with, as the editor will read it.
+    assert_includes Project.default_docinfo.squish, json["default_blurb"]
+    assert json["default_blurb"].present?
+  end
+
   test "non-owner cannot get project json" do
     other_project = projects(:two)
     get project_url(other_project, format: :json)

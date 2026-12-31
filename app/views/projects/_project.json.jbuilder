@@ -1,4 +1,7 @@
-json.extract! project, :id, :title, :docinfo, :language, :use_common_docinfo, :common_docinfo
+json.extract! project, :id, :title, :docinfo, :language, :use_common_docinfo, :common_docinfo, :description
+# The description every new docinfo starts with, so that the document settings can
+# show one nobody has written yet as that, rather than as the author's words.
+json.default_blurb Project::DEFAULT_BLURB
 # The *structural* document type, not the `document_type` column: an author who
 # switched this document between article and book did it by rewriting the root
 # division's own source, which never reaches that column (see

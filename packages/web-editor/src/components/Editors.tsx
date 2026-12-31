@@ -31,7 +31,7 @@ import ImportDialog from "./ImportDialog";
 import LatexCleanDialog from "./LatexCleanDialog";
 import type { CleanFinding } from "../cleanFindings";
 import ConvertToPretextDialog from "./ConvertToPretextDialog";
-import DocinfoEditor from "./DocinfoEditor";
+import DocumentSettingsDialog, { type DocumentSettingsValue } from "./documentSettings/DocumentSettingsDialog";
 import FullSourceModal from "./FullSourceModal";
 import { DialogHostContext } from "./dialogHost";
 import NewItemPane from "./create/NewItemPane";
@@ -216,9 +216,15 @@ export interface editorProps {
    */
   onUseCommonDocinfoChange?: (value: boolean) => void;
   /**
-   * Called when the user edits their common docinfo from the project dialog.
+   * The host's own description of the project, which the document settings offer
+   * as the document's.
    */
-  onCommonDocinfoChange?: (value: string) => void;
+  projectDescription?: string;
+  /**
+   * The description (`<blurb>`) a new project's docinfo starts with. A document
+   * still carrying it is shown as having none written yet.
+   */
+  defaultBlurb?: string;
   /**
    * The document's content language (a BCP-47 code, e.g. `"en-US"`), written
    * as `@xml:lang` on the generated root element. Defaults to `"en-US"`.
@@ -611,7 +617,7 @@ export interface editorProps {
   onFileRemove?: (file: ProjectFile) => Promise<void> | void;
 
   /**
-   * The unified top bar: logo, then a title/language row above a
+   * The unified top bar: logo, then a title row above a
    * File/Edit/Insert/Tools/Help menu row, with the host's Account content
    * flush right. The host supplies the host-specific slots this
    * host-agnostic package cannot build itself.
@@ -627,7 +633,7 @@ export interface editorProps {
     accountArea?: ReactNode;
     /**
      * Builds a "Help"/"Help & Feedback" menu rendered inline with
-     * File/Edit/Insert/Tools/Language. Called with helpers (e.g.
+     * File/Edit/Insert/Tools. Called with helpers (e.g.
      * `onGiveFeedback`) so the host's Help entries can trigger the feedback
      * dialog this package owns. Omit for no Help menu.
      */
@@ -870,7 +876,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const isImportDialogOpen = useEditorStore((s) => s.isImportDialogOpen);
   const isCleanDialogOpen = useEditorStore((s) => s.isCleanDialogOpen);
   const isConvertDialogOpen = useEditorStore((s) => s.isConvertDialogOpen);
-  const isDocinfoEditorOpen = useEditorStore((s) => s.isDocinfoEditorOpen);
+  const isDocumentSettingsOpen = useEditorStore((s) => s.isDocumentSettingsOpen);
   const isFullSourceOpen = useEditorStore((s) => s.isFullSourceOpen);
   const openItem = useEditorStore((s) => s.openItem);
   const openDivision = useEditorStore((s) => s.openDivision);
@@ -2532,11 +2538,6 @@ const EditorsInner = (props: EditorsInnerProps) => {
         bridge?.localTitleChange(value);
         props.onTitleChange?.(value);
       },
-      updateLanguage: (value) => {
-        setLanguage(value);
-        bridge?.localLanguageChange(value);
-        props.onLanguageChange?.(value);
-      },
       feedbackSubmit: props.onFeedbackSubmit,
     });
   });
@@ -3337,7 +3338,25 @@ const EditorsInner = (props: EditorsInnerProps) => {
   const onOpenImport = isDivisionOpen
     ? () => openModal("isImportDialogOpen")
     : undefined;
-  const onOpenDocinfoEditor = () => openModal("isDocinfoEditorOpen");
+  const onOpenDocumentSettings = () => openModal("isDocumentSettingsOpen");
+  const handleDocumentSettingsSave = (value: DocumentSettingsValue) => {
+    closeModal("isDocumentSettingsOpen");
+    if (value.language !== language) {
+      setLanguage(value.language);
+      bridge?.localLanguageChange(value.language);
+      props.onLanguageChange?.(value.language);
+    }
+    if (value.docinfo === docinfo && value.useCommonDocinfo === useCommonDocinfo) return;
+    const change = { docinfo: value.docinfo, commonDocinfo, useCommonDocinfo: value.useCommonDocinfo };
+    setDocinfo(change);
+    bridge?.localDocinfoChange(value.docinfo, value.useCommonDocinfo);
+    // The docinfo is document-wide: report it against the root division through
+    // the unified content-change channel.
+    const target = rootDivision ?? activeDivision;
+    emitContentChange(target?.xmlId ?? "", target?.source ?? "", target?.sourceFormat ?? "pretext", change);
+    // After the docinfo, since a host may save on this.
+    if (value.useCommonDocinfo !== useCommonDocinfo) props.onUseCommonDocinfoChange?.(value.useCommonDocinfo);
+  };
   const onOpenConvertToPretext =
     isNonPretextDoc && divisionConvertedPretext !== undefined
       ? () => openModal("isConvertDialogOpen")
@@ -3781,12 +3800,11 @@ const EditorsInner = (props: EditorsInnerProps) => {
         saveAndCloseLabel={props.saveAndCloseLabel}
         content={editorContent}
         sourceFormat={editorLanguage}
-        docinfoFormat={rootDivision?.sourceFormat ?? activeDivisionFormat}
         rootType={previewRootType}
         onContentChange={handleEditorChange}
         onOpenImport={onOpenImport}
         onOpenClean={editorConfigs[editorLanguage].clean ? handleOpenCleanDialog : undefined}
-        onOpenDocinfoEditor={onOpenDocinfoEditor}
+        onOpenDocumentSettings={onOpenDocumentSettings}
         onOpenConvertToPretext={onOpenConvertToPretext}
         canConvertToPretext={canConvertToPretext}
         onOpenAssets={onOpenAssets}
@@ -3836,41 +3854,17 @@ const EditorsInner = (props: EditorsInnerProps) => {
             onClose={() => closeModal("isConvertDialogOpen")}
           />
         ) : null}
-        {isDocinfoEditorOpen ? (
-          <DocinfoEditor
+        {isDocumentSettingsOpen ? (
+          <DocumentSettingsDialog
             docinfo={docinfo}
-            showCommonDocinfoControls
+            language={language}
+            useCommonDocinfo={useCommonDocinfo}
             commonDocinfo={commonDocinfo}
-            initialUseCommonDocinfo={useCommonDocinfo}
-            onClose={(value) => {
-              closeModal("isDocinfoEditorOpen");
-              if (value !== undefined) {
-                setDocinfo({
-                  docinfo: value.docinfo,
-                  commonDocinfo: value.commonDocinfo,
-                  useCommonDocinfo: value.useCommonDocinfo,
-                });
-                bridge?.localDocinfoChange(
-                  value.docinfo,
-                  value.useCommonDocinfo,
-                );
-                props.onCommonDocinfoChange?.(value.commonDocinfo);
-                props.onUseCommonDocinfoChange?.(value.useCommonDocinfo);
-                // Docinfo is document-wide: report it against the root
-                // division through the unified content-change channel.
-                const docinfoTarget = rootDivision ?? activeDivision;
-                emitContentChange(
-                  docinfoTarget?.xmlId ?? "",
-                  docinfoTarget?.source ?? "",
-                  docinfoTarget?.sourceFormat ?? "pretext",
-                  {
-                    docinfo: value.docinfo,
-                    commonDocinfo: value.commonDocinfo,
-                    useCommonDocinfo: value.useCommonDocinfo,
-                  },
-                );
-              }
-            }}
+            rootType={previewRootType}
+            projectDescription={props.projectDescription}
+            defaultBlurb={props.defaultBlurb}
+            onSave={handleDocumentSettingsSave}
+            onClose={() => closeModal("isDocumentSettingsOpen")}
           />
         ) : null}
         {isFullSourceOpen ? (

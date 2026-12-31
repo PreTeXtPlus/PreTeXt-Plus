@@ -25,7 +25,7 @@ const baseProps = () => ({
   content: "<article/>",
   onContentChange: vi.fn(),
   onOpenImport: vi.fn(),
-  onOpenDocinfoEditor: vi.fn(),
+  onOpenDocumentSettings: vi.fn(),
   onUndo: vi.fn(),
   onRedo: vi.fn(),
   canUndo: true,
@@ -280,9 +280,8 @@ describe("CodeEditorMenu", () => {
 
       expect(menuItem("Format PreTeXt")).toBeInTheDocument();
       expect(menuItem("Import…")).toBeInTheDocument();
-      expect(menuItem("Edit Macros…")).toBeInTheDocument();
+      expect(menuItem("Document Settings…")).toBeInTheDocument();
       expect(menuItem("Display Full Source")).toBeInTheDocument();
-      expect(queryMenuItem("Edit Preamble…")).not.toBeInTheDocument();
     });
 
     it("shows the LaTeX document actions, cleanup included", async () => {
@@ -297,7 +296,7 @@ describe("CodeEditorMenu", () => {
       await openMenu("Tools");
 
       expect(menuItem("Clean Up LaTeX…")).toBeInTheDocument();
-      expect(menuItem("Edit Preamble…")).toBeInTheDocument();
+      expect(menuItem("Document Settings…")).toBeInTheDocument();
       expect(queryMenuItem("Format PreTeXt")).not.toBeInTheDocument();
       expect(queryMenuItem("Import…")).not.toBeInTheDocument();
     });
@@ -348,8 +347,7 @@ describe("CodeEditorMenu", () => {
         await openMenu("Tools");
         expect(menuItem("Display Full Source")).toBeInTheDocument();
         expect(queryMenuItem("Format PreTeXt")).not.toBeInTheDocument();
-        expect(queryMenuItem("Edit Macros…")).not.toBeInTheDocument();
-        expect(queryMenuItem("Edit Preamble…")).not.toBeInTheDocument();
+        expect(queryMenuItem("Document Settings…")).not.toBeInTheDocument();
         expect(queryMenuItem("Clean Up LaTeX…")).not.toBeInTheDocument();
         expect(queryMenuItem("New Image…")).not.toBeInTheDocument();
         expect(queryMenuItem("Convert to PreTeXt")).not.toBeInTheDocument();
@@ -601,16 +599,7 @@ describe("CodeEditorMenu", () => {
       expect(screen.getByRole("button", { name: "Insert" })).toBeDisabled();
       await openMenu("Tools");
       expect(queryMenuItem("Format PreTeXt")).not.toBeInTheDocument();
-      expect(menuItem("Edit Macros…")).toBeInTheDocument();
-    });
-
-    // The docinfo editor edits the project's one <docinfo> whatever is open, so
-    // it is named for the project's format, not the buffer's.
-    it("names the docinfo editor for the project, not the open buffer", async () => {
-      render(<CodeEditorMenu {...baseProps()} sourceFormat="tex" docinfoFormat="latex" />);
-      await openMenu("Tools");
-      expect(menuItem("Edit Preamble…")).toBeInTheDocument();
-      expect(queryMenuItem("Edit Macros…")).not.toBeInTheDocument();
+      expect(menuItem("Document Settings…")).toBeInTheDocument();
     });
 
     it("keeps the document-actions block in Tools by default", async () => {

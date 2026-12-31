@@ -62,7 +62,6 @@ export function renderWithStore(
     assetInsert: noop,
     snippetInsert: noop,
     updateTitle: noop,
-    updateLanguage: noop,
   });
   configure?.(store);
   return {

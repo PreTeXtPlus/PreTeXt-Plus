@@ -305,7 +305,7 @@ type ModalKey =
   | "isImportDialogOpen"
   | "isCleanDialogOpen"
   | "isConvertDialogOpen"
-  | "isDocinfoEditorOpen"
+  | "isDocumentSettingsOpen"
   | "isFullSourceOpen";
 
 /**
@@ -415,7 +415,6 @@ export interface EditorCallbacks {
   /** Remove every `<plus:dataurl ref/>` placeholder for a data file from source. */
   fileRefRemove?: (ref: string) => void;
   updateTitle: (title: string) => void;
-  updateLanguage: (language: string) => void;
   feedbackSubmit?: (feedback: FeedbackSubmission) => void | Promise<void>;
   insertContentAtCursor?: (content: string) => void;
   /**
@@ -513,7 +512,7 @@ export interface EditorStoreState {
   isImportDialogOpen: boolean;
   isCleanDialogOpen: boolean;
   isConvertDialogOpen: boolean;
-  isDocinfoEditorOpen: boolean;
+  isDocumentSettingsOpen: boolean;
   isFullSourceOpen: boolean;
   /**
    * The settings drawer under the editor's title bar — the open item's
@@ -782,7 +781,6 @@ export interface EditorStoreState {
   removeFileFromPool: (file: ProjectFile) => void;
 
   updateTitle: (title: string) => void;
-  updateLanguage: (language: string) => void;
   feedbackSubmit: (feedback: FeedbackSubmission) => void;
 }
 
@@ -1012,7 +1010,6 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
       assetInsert: noop,
       snippetInsert: noop,
       updateTitle: noop,
-      updateLanguage: noop,
     },
   };
 
@@ -1053,7 +1050,7 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
     isImportDialogOpen: false,
     isCleanDialogOpen: false,
     isConvertDialogOpen: false,
-    isDocinfoEditorOpen: false,
+    isDocumentSettingsOpen: false,
     isFullSourceOpen: false,
     isSettingsDrawerOpen: false,
     findPanelState: initialFindPanelState,
@@ -1456,7 +1453,6 @@ export function createEditorStore(init: EditorStoreInit): EditorStoreHandle {
       })),
 
     updateTitle: (title) => bag.cbs.updateTitle(title),
-    updateLanguage: (language) => bag.cbs.updateLanguage(language),
     feedbackSubmit: (feedback) => bag.cbs.feedbackSubmit?.(feedback),
   }));
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import clsx from "clsx";
-import type { EditorLanguage, SourceFormat } from "../types/editor";
+import type { EditorLanguage } from "../types/editor";
 import type { RootDivisionType } from "../types/sections";
 import MenuDropdown, { type MenuEntry, type MenuLeafEntry } from "./MenuDropdown";
 import {
@@ -50,8 +50,6 @@ interface CodeEditorMenuProps {
   content: string;
   /** Decides which document actions and which snippets the menus offer. */
   sourceFormat: EditorLanguage;
-  /** The project's format, which names the docinfo editor (see `buildDocumentActionEntries`). */
-  docinfoFormat?: SourceFormat;
   /**
    * The project's root element. Gates the constructs that only exist under one
    * of them — the Slides group appears for a `<slideshow>` and nowhere else.
@@ -74,8 +72,8 @@ interface CodeEditorMenuProps {
    * no legacy dialect behind them, and on a read-only buffer.
    */
   onOpenClean?: () => void;
-  /** Opens the docinfo editor ("Edit Macros" / "Edit Preamble"). */
-  onOpenDocinfoEditor: () => void;
+  /** Opens the document settings: the docinfo and the language. */
+  onOpenDocumentSettings: () => void;
   /** Triggers an undo in the Monaco editor.  Passed through from the parent. */
   onUndo: () => void;
   /** Triggers a redo in the Monaco editor.  Passed through from the parent. */
@@ -131,12 +129,12 @@ interface CodeEditorMenuProps {
   leadingMenus?: BarMenu[];
   /**
    * Extra menus rendered after Tools, sharing this bar's open/keyboard-nav
-   * state. Used by `TopBar` to append a Language menu.
+   * state. Used by `TopBar` to append the host's Help menu.
    */
   trailingMenus?: BarMenu[];
   /**
    * When `false`, Tools omits the document-actions block (Format PreTeXt,
-   * Import, Clean up LaTeX, Edit Macros/Preamble, Assets, Snippets, Display
+   * Import, Clean up LaTeX, Document Settings, Assets, Snippets, Display
    * Full Source) because a host is putting it elsewhere — e.g. `TopBar`'s
    * File menu. Defaults to `true`.
    */
@@ -185,14 +183,13 @@ const separator = (key: string): MenuEntry => ({ kind: "separator", key });
 const CodeEditorMenu: React.FC<CodeEditorMenuProps> = ({
   content,
   sourceFormat,
-  docinfoFormat,
   rootType,
   onContentChange,
   onOpenImport,
   pasteAutoConvert,
   onTogglePasteAutoConvert,
   onOpenClean,
-  onOpenDocinfoEditor,
+  onOpenDocumentSettings,
   onUndo,
   onRedo,
   canUndo,
@@ -410,12 +407,11 @@ const CodeEditorMenu: React.FC<CodeEditorMenuProps> = ({
       : buildDocumentActionEntries({
           content,
           sourceFormat,
-          docinfoFormat,
           readOnly,
           onContentChange,
           onOpenImport,
           onOpenClean,
-          onOpenDocinfoEditor,
+          onOpenDocumentSettings,
           onOpenAssets,
           hideAssets,
           onOpenSnippets,

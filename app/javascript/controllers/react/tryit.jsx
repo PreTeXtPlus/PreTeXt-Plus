@@ -84,7 +84,6 @@ function TryItApp({ config }) {
       onLoadLibraryAssets={async () => []}
       onTitleChange={noop}
       onUseCommonDocinfoChange={noop}
-      onCommonDocinfoChange={noop}
       onSave={noop}
       onPreviewRebuild={onPreviewRebuild}
       previewWorkerUrl={config.previewWorkerUrl}

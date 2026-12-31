@@ -324,7 +324,7 @@ what is new.
    (`generatorWrapperLines`) still show the `<latex-image>` tags around the buffer.
 2. **The preamble is the document's.** `DOCINFO_INPUT_ELEMENTS["tikz"]` is
    `macros latex-image-preamble`. Packages and `\usetikzlibrary` lines live in the
-   docinfo's `<latex-image-preamble>`, which the DocinfoEditor already edits; the asset
+   docinfo's `<latex-image-preamble>`, which the document settings already edit; the asset
    has no preamble of its own (unlike the Labs applet). When TeX reports a missing library
    or command, the pane can offer to add the line there. A preamble edit makes every TikZ
    asset stale, which is true of the build too.

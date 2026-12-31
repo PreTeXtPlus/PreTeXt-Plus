@@ -32,9 +32,13 @@ interface DialogProps extends HTMLAttributes<HTMLDivElement> {
   commonMode?: boolean;
 }
 
-export function Dialog({ className, commonMode, ...rest }: DialogProps) {
+export const Dialog = forwardRef<HTMLDivElement, DialogProps>(function Dialog(
+  { className, commonMode, ...rest },
+  ref
+) {
   return (
     <div
+      ref={ref}
       className={clsx(
         "flex flex-col gap-4 w-[min(96%,1400px)] h-[min(92%,1000px)] p-5 rounded-[2px] bg-slate-50 shadow-[0_25px_80px_rgba(15,23,42,0.35)] overflow-hidden",
         "max-[700px]:w-[98%] max-[700px]:h-[96%] max-[700px]:p-4",
@@ -45,7 +49,7 @@ export function Dialog({ className, commonMode, ...rest }: DialogProps) {
       {...rest}
     />
   );
-}
+});
 
 interface DialogContentProps extends HTMLAttributes<HTMLDivElement> {
   single?: boolean;
@@ -155,8 +159,10 @@ export const DialogTab = forwardRef<HTMLButtonElement, DialogTabProps>(
         ref={ref}
         type={type}
         className={clsx(
-          "px-4 py-1.5 border-none border-b-2 border-transparent -mb-0.5 bg-transparent text-slate-500 cursor-pointer text-[0.9rem] font-medium hover:text-slate-900",
-          active && "text-[#0e639c] border-b-[#0e639c] font-semibold",
+          "px-4 py-1.5 border-0 border-b-2 -mb-0.5 bg-transparent cursor-pointer text-[0.9rem]",
+          active
+            ? "text-[#0e639c] border-b-[#0e639c] font-semibold"
+            : "text-slate-500 border-b-transparent font-medium hover:text-slate-900",
           className
         )}
         {...rest}

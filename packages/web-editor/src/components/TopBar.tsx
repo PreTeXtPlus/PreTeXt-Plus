@@ -7,9 +7,7 @@ import EditorTitleField from "./EditorTitleField";
 import SaveStatusIndicator, { type SaveStatus } from "./SaveStatusIndicator";
 import StoreFeedbackLink from "./StoreFeedbackLink";
 import { buildDocumentActionEntries } from "./documentActionMenuEntries";
-import { useEditorStore } from "../store/hooks";
-import { LANGUAGES } from "../languages";
-import type { EditorLanguage, SourceFormat } from "../types/editor";
+import type { EditorLanguage } from "../types/editor";
 import type { RootDivisionType } from "../types/sections";
 
 const NOOP_ACTIONS: EditorMenuActions = {
@@ -61,7 +59,7 @@ export interface TopBarProps {
   accountArea?: ReactNode;
   /**
    * Builds a "Help"/"Help & Feedback" menu rendered inline with
-   * File/Edit/Insert/Tools/Language, sharing that row's open/keyboard-nav
+   * File/Edit/Insert/Tools, sharing that row's open/keyboard-nav
    * state. Called with helpers (e.g. `onGiveFeedback`) so the host's Help
    * entries can trigger the feedback dialog this package owns. Omit for no
    * Help menu.
@@ -101,13 +99,11 @@ export interface TopBarProps {
   // ── Shared with the code-editor menu (Edit/Insert/Tools + File's document actions) ──
   content: string;
   sourceFormat: EditorLanguage;
-  /** The project's format, which names the docinfo editor (see `buildDocumentActionEntries`). */
-  docinfoFormat?: SourceFormat;
   rootType?: RootDivisionType;
   onContentChange: (newContent: string) => void;
   onOpenImport?: () => void;
   onOpenClean?: () => void;
-  onOpenDocinfoEditor: () => void;
+  onOpenDocumentSettings: () => void;
   onOpenConvertToPretext?: () => void;
   canConvertToPretext?: boolean;
   onOpenAssets?: () => void;
@@ -144,46 +140,28 @@ export interface TopBarProps {
  * The unified ~64px top bar for a host that wants one full-width bar in place
  * of the classic `MenuBar` + the code editor's own "Editor actions" toolbar:
  * logo, then a title row (with the save state) above a
- * File/Edit/Insert/Tools/Language/Help menu row, then the host's primary action
+ * File/Edit/Insert/Tools/Help menu row, then the host's primary action
  * and its Account content flush right.
  */
 const TopBar = (props: TopBarProps) => {
   const state = props.menuState ?? DEFAULT_MENU_STATE;
   const primaryAction = props.primaryAction;
-  const language = useEditorStore((s) => s.language);
-  const updateLanguage = useEditorStore((s) => s.updateLanguage);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 
-  const languageEntries: MenuEntry[] = LANGUAGES.map(({ code, label }) => ({
-    kind: "item",
-    key: code,
-    label,
-    checked: code === language,
-    onSelect: () => updateLanguage(code),
-  }));
   const helpMenu = props.helpMenu?.({
     onGiveFeedback: () => setIsFeedbackOpen(true),
   });
-  const trailingMenus: BarMenu[] = [
-    {
-      key: "language",
-      label: "Language",
-      entries: languageEntries,
-      disabled: props.readOnly,
-    },
-    ...(helpMenu ? [{ key: "help", ...helpMenu }] : []),
-  ];
+  const trailingMenus: BarMenu[] = helpMenu ? [{ key: "help", ...helpMenu }] : [];
 
   const fileEntries = [
     ...buildDocumentActionEntries({
       content: props.content,
       sourceFormat: props.sourceFormat,
-      docinfoFormat: props.docinfoFormat,
       readOnly: props.readOnly,
       onContentChange: props.onContentChange,
       onOpenImport: props.onOpenImport,
       onOpenClean: props.onOpenClean,
-      onOpenDocinfoEditor: props.onOpenDocinfoEditor,
+      onOpenDocumentSettings: props.onOpenDocumentSettings,
       onOpenAssets: props.onOpenAssets,
       hideAssets: props.hideAssets,
       onOpenSnippets: props.onOpenSnippets,
@@ -232,14 +210,13 @@ const TopBar = (props: TopBarProps) => {
           className="flex-1 border-b-0"
           content={props.content}
           sourceFormat={props.sourceFormat}
-          docinfoFormat={props.docinfoFormat}
           rootType={props.rootType}
           onContentChange={props.onContentChange}
           onOpenImport={props.onOpenImport}
           pasteAutoConvert={props.pasteAutoConvert}
           onTogglePasteAutoConvert={props.onTogglePasteAutoConvert}
           onOpenClean={props.onOpenClean}
-          onOpenDocinfoEditor={props.onOpenDocinfoEditor}
+          onOpenDocumentSettings={props.onOpenDocumentSettings}
           onUndo={state.onUndo}
           onRedo={state.onRedo}
           canUndo={state.canUndo}

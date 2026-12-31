@@ -1592,13 +1592,6 @@ function EditorApp({ config }) {
     [save],
   );
 
-  const onCommonDocinfoChange = useCallback((value) => {
-    // NOTE: common_docinfo is a user-level field and is not yet persisted by the
-    // project PATCH (it isn't in project_params).  Tracked here for the editor's
-    // UI; persisting it will need a dedicated user endpoint (future work).
-    if (working.current) working.current.commonDocinfo = value ?? "";
-  }, []);
-
   // ----- Leaving the editor --------------------------------------------------
   // Whether this tab holds edits the server does not: a solo working copy ahead
   // of its last save (one still in flight counts, since the snapshot advances
@@ -2052,6 +2045,8 @@ function EditorApp({ config }) {
         docinfo={state.docinfo}
         commonDocinfo={state.commonDocinfo}
         useCommonDocinfo={state.useCommonDocinfo}
+        projectDescription={state.projectDescription}
+        defaultBlurb={state.defaultBlurb}
         publication={state.publication || undefined}
         language={state.language}
         projectType={state.projectType}
@@ -2129,7 +2124,6 @@ function EditorApp({ config }) {
         onTitleChange={onTitleChange}
         onLanguageChange={onLanguageChange}
         onUseCommonDocinfoChange={onUseCommonDocinfoChange}
-        onCommonDocinfoChange={onCommonDocinfoChange}
         onSave={() => save()}
         onSaveAndClose={openProjectPage}
         saveAndCloseLabel="Manage Project"

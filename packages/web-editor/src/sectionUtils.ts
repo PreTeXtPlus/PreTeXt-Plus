@@ -3293,7 +3293,7 @@ function tagEnd(xml: string, open: number): number {
 /** Start of the next markup construct at or after `from`, skipping text. */
 const TAG_NAME_RE = /^<\/?([A-Za-z_][A-Za-z0-9_.:-]*)/;
 
-interface StartTag {
+export interface StartTag {
   name: string;
   /** Index of the `<`. */
   open: number;
@@ -3310,7 +3310,7 @@ interface StartTag {
  * instructions and the doctype skipped rather than reported. Returns
  * `undefined` at end of input.
  */
-function nextTag(xml: string, from: number): StartTag | undefined {
+export function nextTag(xml: string, from: number): StartTag | undefined {
   let i = from;
   while (i < xml.length) {
     const open = xml.indexOf("<", i);
