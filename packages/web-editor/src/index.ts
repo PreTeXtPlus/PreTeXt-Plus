@@ -222,6 +222,8 @@ export type {
 export { DashboardIcon, UserIcon } from "./components/icons";
 export type { TopBarPrimaryAction } from "./components/TopBar";
 export type { SaveStatus } from "./components/SaveStatusIndicator";
+export type { LockedFeature, LockedFeatures } from "./components/lockedFeatures";
+export type { EditorImportEngine } from "./importConvert";
 //export { VisualEditor } from "@pretextbook/visual-editor";
 export { default as LivePreview } from "./components/LivePreview";
 export { default as FeedbackLink } from "./components/FeedbackLink";

@@ -24,7 +24,8 @@ export const generatorFor = (format: AssetSourceFormat | undefined): AssetGenera
 /**
  * One runtime per generator per page, created on first request from the host's
  * configuration for it and kept for the life of the page. `undefined` when the
- * host configured no runtime for that generator or the generator has none.
+ * host configured no runtime for that generator, or locked it, or the generator
+ * has none.
  */
 const runtimes = new Map<GeneratorId, GeneratorRuntime>();
 
@@ -36,7 +37,7 @@ export function runtimeFor(
   if (existing) return existing;
   const options = configs?.[id];
   const generator = generators[id];
-  if (!options || !generator.createRuntime) return undefined;
+  if (!options || options.lockedReason || !generator.createRuntime) return undefined;
   const runtime = generator.createRuntime(options);
   runtimes.set(id, runtime);
   return runtime;

@@ -1291,6 +1291,25 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
   end
 
   # The anonymous editor posts to the same action, and its page is on this origin too.
+  # The engines that draw images in the browser need no account, so the anonymous
+  # editor is handed the same ones a signed-in author's is.
+  test "tryit gives the anonymous editor the browser's image engines" do
+    sign_out @user
+    get tryit_url
+
+    assert_response :success
+    editor = css_select("[data-controller=tryit]").sole
+    assert_match(/prefigure_worker/, editor["data-tryit-prefigure-worker-url-value"])
+    assert_match(/tikz_worker/, editor["data-tryit-tikz-worker-url-value"])
+    assert_equal %w[ prefig_wasm.js prefig_wasm_bg.wasm prefigure_braille.js ],
+      JSON.parse(editor["data-tryit-prefigure-asset-urls-value"]).keys
+  end
+
+  test "tryit's title is that of the document it opens" do
+    project = Project.tryit
+    assert_equal project.divisions.find(&:is_root).title, project.title
+  end
+
   test "tryit's preview is guarded as a project's is" do
     sign_out @user
     stub_preview_server(body: "<html><head></head><body>stub</body></html>") do

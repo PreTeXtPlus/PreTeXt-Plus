@@ -1,8 +1,8 @@
 import { Controller } from "@hotwired/stimulus"
 
 /**
- * Thin mount point for the anonymous /tryit demo editor (no persistence, no
- * assets). Mirrors editor_controller's mount/unmount shape.
+ * Thin mount point for the anonymous /tryit demo editor (nothing is persisted:
+ * see ./react/tryit.jsx). Mirrors editor_controller's mount/unmount shape.
  *
  * @extends {Controller}
  */
@@ -13,6 +13,10 @@ export default class extends Controller {
     newUserPath: String,
     newSessionPath: String,
     previewWorkerUrl: String,
+    prefigureWorkerUrl: String,
+    prefigureAssetUrls: Object,
+    tikzWorkerUrl: String,
+    tikzEngineUrl: String,
   }
 
   /** Load the React bundle as soon as the controller initializes.
@@ -49,6 +53,10 @@ export default class extends Controller {
       newUserPath: this.newUserPathValue,
       newSessionPath: this.newSessionPathValue,
       previewWorkerUrl: this.previewWorkerUrlValue,
+      prefigureWorkerUrl: this.prefigureWorkerUrlValue,
+      prefigureAssetUrls: this.prefigureAssetUrlsValue,
+      tikzWorkerUrl: this.tikzWorkerUrlValue,
+      tikzEngineUrl: this.tikzEngineUrlValue,
     })
 
     this.notifyLayoutChange()

@@ -39,6 +39,7 @@ import {
   railsToEditorState,
 } from "./railsProjectMapping";
 import AccountArea from "./AccountArea";
+import { browserRuntimes } from "./generatorRuntimes";
 import { buildHelpMenu } from "./helpEntries";
 import { TOOLS_ENTRIES } from "./toolsEntries";
 
@@ -1898,12 +1899,7 @@ function EditorApp({ config }) {
   // generator's assets show their stored picture and render nothing.
   const generatorRuntimes = useMemo(
     () => ({
-      ...(prefigureWorkerUrl && prefigureAssetUrls && Object.keys(prefigureAssetUrls).length
-        ? { prefigure: { workerUrl: prefigureWorkerUrl, assetUrls: prefigureAssetUrls } }
-        : {}),
-      ...(tikzWorkerUrl && tikzEngineUrl
-        ? { tikz: { workerUrl: tikzWorkerUrl, baseUrl: tikzEngineUrl } }
-        : {}),
+      ...browserRuntimes({ prefigureWorkerUrl, prefigureAssetUrls, tikzWorkerUrl, tikzEngineUrl }),
       ...(assetRenderUrl
         ? { asymptote: { render: renderAssetOnServer }, sageplot: { render: renderAssetOnServer } }
         : {}),

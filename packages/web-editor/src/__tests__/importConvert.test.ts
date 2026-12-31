@@ -26,6 +26,7 @@ import {
   extractDocumentBody,
   fitImportForDivision,
   importTargetDepth,
+  lockedImportReason,
   resolveImportEngines,
   routeImportFile,
   takenImportIds,
@@ -382,6 +383,15 @@ describe("routing files", () => {
     expect(resolveImportEngines()).toEqual([BUILTIN_IMPORT_ENGINE]);
     expect(resolveImportEngines([])).toEqual([BUILTIN_IMPORT_ENGINE]);
     expect(resolveImportEngines([pandoc])).toEqual([pandoc]);
+  });
+
+  it("never uses a locked engine, but knows what it would have read", () => {
+    const locked = { ...pandoc, lockedReason: "Needs an account." };
+    expect(resolveImportEngines([locked])).toEqual([BUILTIN_IMPORT_ENGINE]);
+    expect(resolveImportEngines([BUILTIN_IMPORT_ENGINE, locked])).toEqual([BUILTIN_IMPORT_ENGINE]);
+    expect(lockedImportReason("report.docx", [BUILTIN_IMPORT_ENGINE, locked])).toBe("Needs an account.");
+    expect(lockedImportReason("slides.key", [locked])).toBeUndefined();
+    expect(lockedImportReason("report.docx", [pandoc])).toBeUndefined();
   });
 });
 

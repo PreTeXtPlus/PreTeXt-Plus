@@ -5,6 +5,11 @@ import { DialogTab, DialogTabBar } from "./Dialog";
 export interface DialogTabItem<Id extends string = string> {
   id: Id;
   label: string;
+  /**
+   * Why this tab can't be used here, as a sentence. It is shown grayed out and
+   * cannot be selected; say why in view as well, since this is only its tooltip.
+   */
+  lockedReason?: string;
 }
 
 export interface DialogTabsProps<Id extends string> {
@@ -110,8 +115,13 @@ export function DialogTabs<Id extends string>({ tabs, active, onSelect, moreLabe
           key={tab.id}
           data-tab-id={tab.id}
           active={tab.id === active}
-          className="whitespace-nowrap"
-          onClick={() => onSelect(tab.id)}
+          aria-disabled={tab.lockedReason ? true : undefined}
+          title={tab.lockedReason}
+          className={clsx(
+            "whitespace-nowrap",
+            tab.lockedReason && "cursor-not-allowed! text-slate-400! opacity-70",
+          )}
+          onClick={tab.lockedReason ? undefined : () => onSelect(tab.id)}
         >
           {tab.label}
         </DialogTab>
@@ -138,8 +148,14 @@ export function DialogTabs<Id extends string>({ tabs, active, onSelect, moreLabe
                   key={tab.id}
                   type="button"
                   role="menuitem"
-                  className="block w-full border-none bg-transparent px-3 py-1.5 text-left text-[0.9rem] text-slate-700 hover:bg-slate-100"
+                  aria-disabled={tab.lockedReason ? true : undefined}
+                  title={tab.lockedReason}
+                  className={clsx(
+                    "block w-full border-none bg-transparent px-3 py-1.5 text-left text-[0.9rem]",
+                    tab.lockedReason ? "cursor-not-allowed text-slate-400" : "text-slate-700 hover:bg-slate-100",
+                  )}
                   onClick={() => {
+                    if (tab.lockedReason) return;
                     setIsMoreOpen(false);
                     onSelect(tab.id);
                   }}

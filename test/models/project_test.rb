@@ -590,4 +590,26 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal 1, project.collaborator_limit
     assert_equal 5, project.collaborations.count, "the swap should not have changed the roster size"
   end
+
+  test "tryit's image is placed in its document, with a picture drawn from the source it has" do
+    project = Project.tryit
+    image = project.assets.sole
+
+    assert_includes project.divisions.find(&:is_root).source, "{image}{#{image.ref}}"
+    assert_predicate image, :generated_asset?
+    assert_predicate image.short_description, :present?
+    assert_equal Digest::SHA256.hexdigest(image.render_input(project.docinfo)), image.preview_input_digest,
+      "The source of the try-it image has changed: draw app/assets/images/tryit/#{image.ref}.svg again " \
+      "(see TRYIT_PREFIGURE_DIGEST in app/models/project.rb)"
+  end
+
+  test "tryit_json gives the editor its image as a saved project's is, with a file to show" do
+    image = JSON.parse(Project.tryit.tryit_json)["assets"].sole
+
+    assert_equal "my-prefigure", image["ref"]
+    assert_equal "authored_asset", image["kind"]
+    assert_equal "prefigure", image["source_format"]
+    assert_match %r{\A/assets/tryit/my-prefigure.*\.svg\z}, image["path"]
+    assert_equal image["path"], image["thumbnail_path"]
+  end
 end

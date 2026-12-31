@@ -34,6 +34,43 @@ describe("generatedImageResolver", () => {
   });
 });
 
+describe("a picture kept in the page", () => {
+  it("is named exactly as it is, since a blob: URL with a query names nothing", () => {
+    const kept = generatedImageResolver([
+      { id: "b", ref: "kept", title: "", sourceFormat: "prefigure", url: "blob:http://x/1", previewInputDigest: "ab".repeat(32) },
+    ]);
+    expect(kept("prefigure", "kept")).toBe("blob:http://x/1");
+  });
+});
+
+describe("a generator the host has locked", () => {
+  const locked = generatedImageResolver(
+    [{ id: "k", ref: "knot", title: "", sourceFormat: "asymptote", source: "draw();" }],
+    { asymptote: { lockedReason: "It's <not> for \"guests\" & needs an account." } },
+  );
+  const noteIn = (url: string | undefined) => decodeURIComponent(url!.replace("data:image/svg+xml,", ""));
+
+  it("shows the reason where the picture would be, for an asset or a figure typed into the text", () => {
+    expect(noteIn(locked("asymptote", "knot"))).toContain("&lt;not> for");
+    expect(noteIn(locked("asymptote", "typed-in-place"))).toContain("needs an account.");
+    expect(locked("prefigure", "graph")).toBeUndefined();
+  });
+
+  it("writes it so no quote or bracket ends the attribute it sits in", () => {
+    expect(locked("asymptote", "knot")).not.toMatch(/["'<>&]/);
+    const html = '<div class="asymptote-box"><iframe src="generated/asymptote/knot.html" class="asymptote"></iframe></div>';
+    expect(rewriteGeneratedImages(html, locked)).toMatch(/^<img src="data:image\/svg\+xml,[^"]+" role="img" class="contained">$/);
+  });
+
+  it("still prefers a stored picture", () => {
+    const stored = generatedImageResolver(
+      [{ id: "k", ref: "knot", title: "", sourceFormat: "asymptote", url: "/knot.svg" }],
+      { asymptote: { lockedReason: "Needs an account." } },
+    );
+    expect(stored("asymptote", "knot")).toBe("/knot.svg");
+  });
+});
+
 describe("rewriteGeneratedImages", () => {
   it("rewrites the generated paths it can resolve and leaves everything else", () => {
     const html =

@@ -6,9 +6,8 @@ export interface EditorTitleFieldProps {
   /** When true, the title cannot be edited. */
   readOnly?: boolean;
   /**
-   * Renders in place of the editable title control when set — e.g. a host
-   * that has nothing to persist a title edit to (a demo/tryit project) shows
-   * a fixed label here instead.
+   * Renders in place of the editable title control when set, for a host whose
+   * reader can't rename the document (a read-only shared view).
    */
   titleOverride?: ReactNode;
 }

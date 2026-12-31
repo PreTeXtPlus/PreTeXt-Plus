@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ImportedProjectResult } from "@pretextbook/import";
 import type { ImportEngine } from "@pretextbook/import/react";
 import ImportDialog from "../components/ImportDialog";
+import type { EditorImportEngine } from "../importConvert";
 
 // Monaco does not run under jsdom; a textarea keeps the value/onChange contract.
 vi.mock("@monaco-editor/react", () => ({
@@ -48,7 +49,7 @@ const chooseFile = (file: File) =>
     target: { files: [file] },
   });
 
-const renderDialog = (engines?: ImportEngine[]) => {
+const renderDialog = (engines?: EditorImportEngine[]) => {
   const onClose = vi.fn();
   render(
     <ImportDialog
@@ -402,6 +403,39 @@ describe("ImportDialog", () => {
       renderDialog([docxEngine(wordDocument)]);
 
       expect(notice()).not.toBeInTheDocument();
+    });
+  });
+
+  describe("an engine the host has locked", () => {
+    const locked = (): EditorImportEngine[] => [
+      { ...docxEngine({}), label: "Pandoc", acceptExtensions: [".docx", ".tex"], lockedReason: "Pandoc needs an account." },
+    ];
+
+    it("says why, and grays out the offer to convert with it", () => {
+      renderDialog(locked());
+      expect(screen.getByTestId("import-locked-engine")).toHaveTextContent("Pandoc needs an account.");
+
+      fireEvent.change(sourceBox(), { target: { value: "\\section{One} Text $x$." } });
+      expect(screen.getByRole("checkbox", { name: "Convert with Pandoc instead" })).toBeDisabled();
+    });
+
+    it("answers a file only it reads with the reason, and is never called", () => {
+      const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
+      const engines = locked();
+      renderDialog(engines);
+
+      chooseFile(new File(["word"], "report.docx"));
+
+      expect(alert).toHaveBeenCalledWith("Pandoc needs an account.");
+      expect(engines[0].convertFile).not.toHaveBeenCalled();
+      alert.mockRestore();
+    });
+
+    it("leaves the built-in converter working", async () => {
+      renderDialog(locked());
+      fireEvent.change(sourceBox(), { target: { value: "\\section{One} Text $x$." } });
+      fireEvent.click(screen.getByRole("button", { name: "Convert" }));
+      await waitFor(() => expect(outputBox().value).toContain("<m>x</m>"));
     });
   });
 });

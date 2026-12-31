@@ -3,6 +3,7 @@ import {
   generators,
   generatorIds,
   generatorFor,
+  runtimeFor,
   renderInputFor,
   sha256Hex,
   docinfoElementInner,
@@ -112,6 +113,12 @@ describe("registry", () => {
     for (const id of generatorIds) expect(generatorFor(id)).toBe(generators[id]);
     expect(generatorFor("pretext")).toBeUndefined();
     expect(generatorFor(undefined)).toBeUndefined();
+  });
+
+  it("has no runtime for a generator the host has locked", () => {
+    expect(runtimeFor("asymptote", { asymptote: { lockedReason: "Needs an account." } })).toBeUndefined();
+    // Nor does having asked stand in the way of one the host can run.
+    expect(runtimeFor("asymptote", { asymptote: { render: async () => ({ svg: "<svg/>" }) } })).toBeDefined();
   });
 
   // TeX is not XML: an author writes `x < y` and a tikzcd row as they are, and

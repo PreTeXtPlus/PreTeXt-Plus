@@ -1,4 +1,6 @@
 import FeedbackLink from "./FeedbackLink";
+import LockedButton from "./LockedButton";
+import { useLockedReason } from "./lockedFeatures";
 import { useEditorStore } from "../store/hooks";
 
 interface StoreFeedbackLinkProps {
@@ -26,7 +28,21 @@ const StoreFeedbackLink = ({
   const feedbackSubmit = useEditorStore((s) => s.feedbackSubmit);
   const userEmail = useEditorStore((s) => s.userEmail);
 
-  if (!hasFeedback) return null;
+  const lockedReason = useLockedReason("feedback");
+
+  // Controlled, the trigger is the caller's to show locked; only the link that
+  // this component draws itself is grayed out here.
+  if (lockedReason && open === undefined) {
+    return (
+      <LockedButton
+        reason={lockedReason}
+        className="border-none bg-transparent p-0 text-[0.85rem] font-semibold text-slate-400"
+      >
+        {label ?? "Give feedback"}
+      </LockedButton>
+    );
+  }
+  if (!hasFeedback || lockedReason) return null;
 
   return (
     <FeedbackLink

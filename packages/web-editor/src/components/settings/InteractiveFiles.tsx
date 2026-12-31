@@ -10,6 +10,7 @@ import {
   sanitizeFileName,
 } from "../../interactives";
 import { useEditorStore } from "../../store/hooks";
+import { useLockedReason } from "../lockedFeatures";
 import { FIELD_CONTROL_CLASSES, SettingsButton, SettingsNote } from "./settingsUi";
 
 /**
@@ -51,6 +52,7 @@ const InteractiveFiles = ({
   const projectFiles = useEditorStore((s) => s.projectFiles);
   const openItem = useEditorStore((s) => s.openItem);
   const files = filesOfInteractive(interactiveRef, projectFiles);
+  const uploadLockedReason = useLockedReason("fileUpload");
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +104,7 @@ const InteractiveFiles = ({
       return;
     }
     if (!isTextFilePath(name) && !actions.canUpload) {
-      setError(`${chosen.name} is not a text file, and only text files can be added here.`);
+      setError(`${chosen.name} is not a text file. ${uploadLockedReason ?? "Only text files can be added here."}`);
       return;
     }
     void run(() => actions.add(interactiveRef, name, chosen));
@@ -195,6 +197,7 @@ const InteractiveFiles = ({
           />
         </div>
       )}
+      {actions && uploadLockedReason && <SettingsNote>{uploadLockedReason}</SettingsNote>}
       {error && (
         <div role="alert">
           <SettingsNote tone="error">{error}</SettingsNote>

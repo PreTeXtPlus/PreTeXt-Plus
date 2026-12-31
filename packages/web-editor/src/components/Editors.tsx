@@ -34,6 +34,7 @@ import ConvertToPretextDialog from "./ConvertToPretextDialog";
 import DocinfoEditor from "./DocinfoEditor";
 import FullSourceModal from "./FullSourceModal";
 import { DialogHostContext } from "./dialogHost";
+import { LockedFeaturesContext, type LockedFeatures } from "./lockedFeatures";
 import NewItemPane from "./create/NewItemPane";
 import type { NewDataFile } from "./create/NewDataFileForm";
 import type { DuplicateFields } from "./create/DuplicateForm";
@@ -158,8 +159,8 @@ import {
 import { newRecordId } from "../recordId";
 import { normalizeLineEndings } from "../lineEndings";
 import { projectRefs } from "../idRules";
-import type { ConversionShare, ImportEngine } from "@pretextbook/import/react";
-import { takenImportIds } from "../importConvert";
+import type { ConversionShare } from "@pretextbook/import/react";
+import { takenImportIds, type EditorImportEngine } from "../importConvert";
 import {
   createEditorStore,
   defaultTocCollapsed,
@@ -401,9 +402,10 @@ export interface editorProps {
    * component's. See `importConvert.ts`.
    *
    * An engine with an `experimentalNotice` has it shown in the dialog, and its
-   * conversions are what `onImportShare` receives.
+   * conversions are what `onImportShare` receives. One with a `lockedReason`
+   * is never called; what it would read is shown grayed out with that reason.
    */
-  importEngines?: ImportEngine[];
+  importEngines?: EditorImportEngine[];
 
   /**
    * Called with each file an experimental import engine (one with an
@@ -640,8 +642,8 @@ export interface editorProps {
      */
     toolsEntries?: MenuEntry[];
     /**
-     * Renders in place of the editable title control when set — e.g. a host
-     * with nothing to persist a title edit to (a demo/tryit project).
+     * Renders in place of the editable title control when set, for a host whose
+     * reader can't rename the document (a read-only shared view).
      */
     titleOverride?: ReactNode;
     /**
@@ -677,7 +679,19 @@ export interface editorProps {
    * where the viewer is not the document's author.
    */
   readOnly?: boolean;
+
+  /**
+   * Features this host can't offer but wants the author to know about, each
+   * with the reason as a sentence ("Uploading images requires an account.").
+   * They stay where they would be, grayed out, with the reason beside them or
+   * on hover and focus. Things the host itself supplies carry a `lockedReason`
+   * of their own instead: `topBar.primaryAction`, menu entries,
+   * `importEngines` and `generatorRuntimes`.
+   */
+  lockedFeatures?: LockedFeatures;
 }
+
+const NOTHING_LOCKED: LockedFeatures = {};
 
 // ── Helper: find the root division for a divisions pool ─────────────────────
 
@@ -814,12 +828,14 @@ const Editors = forwardRef(function Editors(
 
   return (
     <EditorStoreProvider store={handle.store}>
-      <EditorsInner
-        {...props}
-        bindCallbacks={handle.bindCallbacks}
-        bridge={bridge}
-        handleRef={ref}
-      />
+      <LockedFeaturesContext.Provider value={props.lockedFeatures ?? NOTHING_LOCKED}>
+        <EditorsInner
+          {...props}
+          bindCallbacks={handle.bindCallbacks}
+          bridge={bridge}
+          handleRef={ref}
+        />
+      </LockedFeaturesContext.Provider>
     </EditorStoreProvider>
   );
 });
@@ -2966,7 +2982,10 @@ const EditorsInner = (props: EditorsInnerProps) => {
 
   // A generated asset in the document preview shows its stored picture, under
   // whichever label its placement gave it (see generators/previewImages.ts).
-  const generatedImageUrl = useMemo(() => generatedImageResolver(projectAssets ?? []), [projectAssets]);
+  const generatedImageUrl = useMemo(
+    () => generatedImageResolver(projectAssets ?? [], props.generatorRuntimes),
+    [projectAssets, props.generatorRuntimes],
+  );
 
   // The open division's or snippet's placeholders are checked against every
   // other placement in the project, so a record placed twice without an
@@ -3538,6 +3557,7 @@ const EditorsInner = (props: EditorsInnerProps) => {
         docinfo={effectiveDocinfo ?? ""}
         files={plottableFiles}
         runtime={runtimeFor(assetGenerator.id, props.generatorRuntimes)}
+        lockedReason={props.generatorRuntimes?.[assetGenerator.id]?.lockedReason}
         onOutput={handleAssetOutput}
         downloadUrlFor={props.assetDownloadUrl}
         readOnly={props.readOnly}

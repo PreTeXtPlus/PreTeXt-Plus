@@ -7,6 +7,7 @@ import { useTakenRefs } from "../../store/hooks";
 import { ID_REQUIRED_MESSAGE, idTakenMessage } from "../../idRules";
 import { DialogFileInput } from "../Dialog";
 import { DialogTabs } from "../DialogTabs";
+import { useLockedReason } from "../lockedFeatures";
 import { titleFromFilename } from "./titleFromFilename";
 import {
   FIELD_CONTROL_CLASSES,
@@ -86,13 +87,14 @@ const errorMessage = (err: unknown, fallback: string) =>
 /**
  * The creation form for a project asset: an uploaded image, an image fetched
  * from a URL, or a custom (authored) asset whose PreTeXt source is written
- * afterwards in the code editor it opens in.
+ * afterwards in the code editor it opens in. Where the host has locked
+ * `imageUpload`, the first two are shown grayed out with its reason.
  */
 const NewAssetForm = ({
   isReplace,
   initialTitle = "",
   resolveRef,
-  onUpload,
+  onUpload: uploadToHost,
   onFetchUrl,
   onCreateAuthored,
   onCreateGenerated,
@@ -100,11 +102,17 @@ const NewAssetForm = ({
   onCancel,
   onBusyChange,
 }: NewAssetFormProps) => {
+  const lockedReason = useLockedReason("imageUpload");
+  const onUpload = lockedReason ? undefined : uploadToHost;
   const canAuthor = !!onCreateAuthored && !isReplace;
   const generatorTabs = onCreateGenerated && !isReplace ? generatorIds : [];
   const [tab, setTab] = useState<SourceTab>(
-    onUpload ? "upload" : canAuthor ? "authored" : "url",
+    onUpload
+      ? "upload"
+      : ((lockedReason && generatorTabs[0]) || (canAuthor ? "authored" : "url")),
   );
+  // Only a replacement can land here, its other sources not being offered.
+  const isLockedTab = !!lockedReason && tab === "url";
   const generatorTab = generatorTabs.find((id) => id === tab);
   // The title and ref are suggested until the author edits them, and theirs
   // from then on, even blank: `null` means "still following the suggestion".
@@ -185,6 +193,7 @@ const NewAssetForm = ({
 
   const canSubmit =
     !isBusy &&
+    !isLockedTab &&
     (tab === "upload"
       ? !!file
       : tab === "url"
@@ -246,12 +255,18 @@ const NewAssetForm = ({
         active={tab}
         onSelect={setTab}
         tabs={[
-          ...(onUpload ? [{ id: "upload" as const, label: "Upload" }] : []),
-          { id: "url" as const, label: "URL" },
+          ...(onUpload || lockedReason ? [{ id: "upload" as const, label: "Upload", lockedReason }] : []),
+          { id: "url" as const, label: "URL", lockedReason },
           ...generatorTabs.map((id) => ({ id, label: generators[id].label })),
           ...(canAuthor ? [{ id: "authored" as const, label: "Custom PreTeXt" }] : []),
         ]}
       />
+
+      {lockedReason && (
+        <div data-testid="new-asset-locked">
+          <SettingsNote>{lockedReason}</SettingsNote>
+        </div>
+      )}
 
       {tab === "upload" && onUpload && (
         file ? (
@@ -305,7 +320,7 @@ const NewAssetForm = ({
         )
       )}
 
-      {tab === "url" && (
+      {tab === "url" && !isLockedTab && (
         <SettingsField label="Image URL" htmlFor={`${fieldId}-url`}>
           <input
             id={`${fieldId}-url`}

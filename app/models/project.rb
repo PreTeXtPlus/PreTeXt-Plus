@@ -382,6 +382,16 @@ class Project < ApplicationRecord
           id: d.id || d.ref, ref: d.ref, is_root: d.is_root, source: d.source, source_format: d.source_format,
           title: d.title, division_type: d.division_type, attrs: d.attrs
         }
+      },
+      # Shaped as assets/_asset.json.jbuilder does, but with no row to serve a
+      # picture from: each image's is a static file named after its ref.
+      assets: self.assets.map { |a|
+        picture = ActionController::Base.helpers.image_path("tryit/#{a.ref}.svg")
+        {
+          id: a.id || a.ref, ref: a.ref, kind: a.kind, source: a.source, source_format: a.source_format,
+          title: a.title, short_description: a.short_description, preview_input_digest: a.preview_input_digest,
+          path: picture, thumbnail_path: picture, extension: "svg", content_type: "image/svg+xml"
+        }
       }
     }.to_json
   end
@@ -392,6 +402,12 @@ class Project < ApplicationRecord
   TRYIT_ROOT_SOURCE = File.read Rails.root.join("app", "default_docs", "tryit", "root.tex")
   TRYIT_PRETEXT_SOURCE = File.read Rails.root.join("app", "default_docs", "tryit", "pretext.xml")
   TRYIT_MARKDOWN_SOURCE = File.read Rails.root.join("app", "default_docs", "tryit", "markdown.md")
+  TRYIT_PREFIGURE_SOURCE = File.read(Rails.root.join("app", "default_docs", "tryit", "my-prefigure.xml")).chomp
+  # What app/assets/images/tryit/my-prefigure.svg was drawn from (Content#render_input):
+  # the source above and the macros in the docinfo. After changing either, draw it again
+  # by opening the image at /tryit and choosing Download SVG, and put the digest that
+  # test/models/project_test.rb asks for here.
+  TRYIT_PREFIGURE_DIGEST = "1447abd5f4971339c2d7d46644eeba81d2e51c8b67790cc3d3806ef4f7a07862"
 
   def full_dup(new_owner = nil)
     duplicate = Project.build(self.dup.attributes)
@@ -443,7 +459,7 @@ class Project < ApplicationRecord
   end
 
   def self.tryit
-    project = self.new(title: "Try it!")
+    project = self.new(title: "Try PreTeXt.Plus!")
     project.docinfo = TRYIT_DOCINFO
     project.divisions.build(ref: "tryit", is_root: true, division_type: "article", title: "Try PreTeXt.Plus!",
       source_format: :latex, source: TRYIT_ROOT_SOURCE)
@@ -451,6 +467,9 @@ class Project < ApplicationRecord
       source_format: :pretext, source: TRYIT_PRETEXT_SOURCE)
     project.divisions.build(ref: "tryit-markdown", division_type: "section", title: "Markdown-style PreTeXt",
       source_format: :markdown, source: TRYIT_MARKDOWN_SOURCE)
+    project.assets.build(ref: "my-prefigure", kind: :authored_asset, title: "My PreFigure",
+      short_description: "Graph of f(x) = e^(x/3) cos(x) on a grid, with the point (1, f(1)) marked.",
+      source_format: :prefigure, source: TRYIT_PREFIGURE_SOURCE, preview_input_digest: TRYIT_PREFIGURE_DIGEST)
     project
   end
 

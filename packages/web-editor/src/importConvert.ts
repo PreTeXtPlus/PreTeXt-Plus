@@ -85,6 +85,22 @@ export function textFormatForFileName(fileName: string): SourceFormat | undefine
   )?.[1];
 }
 
+/**
+ * A converter for the Import dialog. One with a `lockedReason` can't be used
+ * here — the host has no account to run it for, say — and is never called: the
+ * dialog shows what it would have offered grayed out, with that sentence.
+ */
+export type EditorImportEngine = ImportEngine & { lockedReason?: string };
+
+/** The reason a file only a locked engine reads can't be converted, if it is one. */
+export const lockedImportReason = (
+  fileName: string,
+  engines: readonly EditorImportEngine[],
+): string | undefined => {
+  const engine = routeEngine(engines.filter((e) => e.lockedReason), fileName);
+  return (engine as EditorImportEngine | undefined)?.lockedReason;
+};
+
 /** How the dialog should treat a file the author chose. */
 export type ImportFileRoute =
   | { kind: "text"; format: SourceFormat }
@@ -124,8 +140,10 @@ export const BUILTIN_IMPORT_ENGINE: ImportEngine = {
   convertFile: (file, options) => handleImportUploadFile(file, options),
 };
 
-export function resolveImportEngines(engines?: ImportEngine[]): ImportEngine[] {
-  return engines && engines.length > 0 ? engines : [BUILTIN_IMPORT_ENGINE];
+/** The engines that can be used: those the host gave and did not lock, or the built-in one. */
+export function resolveImportEngines(engines?: EditorImportEngine[]): ImportEngine[] {
+  const usable = (engines ?? []).filter((engine) => !engine.lockedReason);
+  return usable.length > 0 ? usable : [BUILTIN_IMPORT_ENGINE];
 }
 
 // ── Converting ───────────────────────────────────────────────────────────────
