@@ -155,6 +155,12 @@ export interface GeneratorRuntimeOptions {
    * (`renderTrigger: "manual"`), never on a debounce.
    */
   render?: ServerRender;
+  /**
+   * Why this host can't render this generator, as a sentence, in place of the
+   * rest. Its images can still be made and edited; the preview pane shows its
+   * Preview button grayed out with this beneath it.
+   */
+  lockedReason?: string;
 }
 
 /** Per-generator runtime configuration a host passes to `Editors`. */

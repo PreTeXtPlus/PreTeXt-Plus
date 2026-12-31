@@ -33,18 +33,31 @@ export const HELP_ENTRIES = [
  * Builds the `TopBar` Help menu shared by `editor.jsx`, `tryit.jsx` and
  * `shared_source.jsx`, mirroring `app/views/layouts/_help_menu.html.erb`.
  * The last entry opens the in-app feedback form when `onGiveFeedback` is
- * given, and falls back to emailing support otherwise.
+ * given, and falls back to emailing support otherwise. With
+ * `feedbackLockedReason` the form's entry is also shown, grayed out.
  *
  * @param {Object} [props]
  * @param {() => void} [props.onGiveFeedback]
+ * @param {string} [props.feedbackLockedReason]
  * @returns {{ label: string, entries: import("@pretextbook/web-editor").MenuEntry[] }}
  */
-export function buildHelpMenu({ onGiveFeedback } = {}) {
+export function buildHelpMenu({ onGiveFeedback, feedbackLockedReason } = {}) {
   return {
     label: "Help",
     entries: [
       ...HELP_ENTRIES,
       { kind: "separator", key: "support-sep" },
+      ...(feedbackLockedReason
+        ? [
+            {
+              kind: "item",
+              key: "feedback",
+              label: "Support / Feedback",
+              onSelect: () => {},
+              lockedReason: feedbackLockedReason,
+            },
+          ]
+        : []),
       onGiveFeedback
         ? {
             kind: "item",

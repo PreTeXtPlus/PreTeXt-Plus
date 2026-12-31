@@ -16,6 +16,14 @@ module ProjectsHelper
     "/#{directory}" if Rails.public_path.join(directory, "index.js").exist?
   end
 
+  # The digested URL of each file PreFigure's engine is made of, by filename: its wasm
+  # build (copied beside the bundles by script/copy-static-assets.js) and the braille
+  # bundle its tactile diagrams need.
+  def prefigure_asset_urls
+    %w[ prefig_wasm.js prefig_wasm_bg.wasm ].index_with { |name| asset_path("prefigure/#{name}") }
+      .merge("prefigure_braille.js" => asset_path("prefigure_braille.js"))
+  end
+
   # Where the editor renders a generated asset no browser draws (Asymptote, Sage):
   # AssetRendersController, which hands the work to the full build server. Nil when
   # no build server is configured, so the editor offers no render for those assets

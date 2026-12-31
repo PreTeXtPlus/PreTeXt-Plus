@@ -18,6 +18,7 @@ import {
   DialogActions,
   DialogButton,
 } from "./Dialog";
+import { useLockedReason } from "./lockedFeatures";
 import { DEFAULT_LATEX_IMAGE_PREAMBLE } from "../sectionUtils";
 
 export interface DocinfoEditorCloseValue {
@@ -179,6 +180,7 @@ const DocinfoEditor = ({
   commonDocinfo = "",
   initialUseCommonDocinfo = false,
 }: DocinfoEditorProps) => {
+  const sharedLockedReason = useLockedReason("sharedDocinfo");
   const [activeTab, setActiveTab] = useState<DocinfoTab>("macros");
   const [useCommonDocinfo, setUseCommonDocinfo] = useState(
     initialUseCommonDocinfo,
@@ -281,10 +283,11 @@ const DocinfoEditor = ({
             </DialogTitle>
             <DialogCopy>{TAB_DESCRIPTIONS[activeTab]}</DialogCopy>
             {showCommonDocinfoControls ? (
-              <DialogCheckboxRow>
+              <DialogCheckboxRow className={sharedLockedReason && "text-slate-400!"}>
                 <input
                   type="checkbox"
                   checked={useCommonDocinfo}
+                  disabled={!!sharedLockedReason}
                   onChange={(event) =>
                     setUseCommonDocinfo(event.currentTarget.checked)
                   }
@@ -292,7 +295,9 @@ const DocinfoEditor = ({
                 <span>Use my shared macros and preamble (the same in all my projects)</span>
               </DialogCheckboxRow>
             ) : null}
-            {showCommonDocinfoControls && !useCommonDocinfo ? (
+            {showCommonDocinfoControls && sharedLockedReason ? (
+              <DialogCopy data-testid="shared-docinfo-locked">{sharedLockedReason}</DialogCopy>
+            ) : showCommonDocinfoControls && !useCommonDocinfo ? (
               <div className="mt-[0.4rem]">
                 <DialogLinkButton
                   onClick={handleImportCommonDocinfo}

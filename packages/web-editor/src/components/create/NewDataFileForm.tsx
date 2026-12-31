@@ -7,6 +7,7 @@ import { fileExtension, fileName, fileNameProblem, isTextFilePath, sanitizeFileN
 import { sanitizeXmlId, slugifyTitle, uniqueRef } from "../../sectionUtils";
 import { useEditorStore, useTakenRefs } from "../../store/hooks";
 import { FIELD_CONTROL_CLASSES, SettingsButton, SettingsField, SettingsNote } from "../settings/settingsUi";
+import { useLockedReason } from "../lockedFeatures";
 import { titleFromFilename } from "./titleFromFilename";
 
 /** What the form asks for: `content` is text to edit here, or a file to store as it is. */
@@ -48,6 +49,7 @@ const NewDataFileForm = ({
   onCancel,
   onBusyChange,
 }: NewDataFileFormProps) => {
+  const uploadLockedReason = useLockedReason("fileUpload");
   const takenRefs = useTakenRefs();
   const projectFiles = useEditorStore((s) => s.projectFiles);
   const takenPaths = new Set((projectFiles ?? []).map((f) => f.path));
@@ -108,7 +110,9 @@ const NewDataFileForm = ({
     try {
       const content = upload ? await dataFileContent(new File([upload], sanitizedName, { type: upload.type })) : "";
       if (typeof content !== "string" && !canUpload) {
-        throw new Error(`${upload?.name ?? sanitizedName} is not a text file, and only text files can be added here.`);
+        throw new Error(
+          `${upload?.name ?? sanitizedName} is not a text file. ${uploadLockedReason ?? "Only text files can be added here."}`,
+        );
       }
       onCreated(await onCreate({ ref: sanitizedRef, title: title.trim(), name: sanitizedName, content }));
     } catch (err) {
@@ -150,9 +154,11 @@ const NewDataFileForm = ({
           onChange={handleFile}
         />
         <SettingsNote>
-          Text files such as .csv can be edited here and read by programs. Anything else, such as a spreadsheet, is
-          kept as it is. Data files are published with your document, so anyone who can read it can get them.
+          Text files such as .csv can be edited here and read by programs.{" "}
+          {!uploadLockedReason && "Anything else, such as a spreadsheet, is kept as it is. "}
+          Data files are published with your document, so anyone who can read it can get them.
         </SettingsNote>
+        {uploadLockedReason && <SettingsNote>{uploadLockedReason}</SettingsNote>}
       </SettingsField>
       <SettingsField label="Title" htmlFor={`${fieldId}-title`}>
         <input

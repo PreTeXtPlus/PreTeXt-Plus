@@ -1,5 +1,7 @@
 import clsx from "clsx";
 import { CloudIcon } from "./icons";
+import LockedButton from "./LockedButton";
+import { useLockedReason } from "./lockedFeatures";
 
 /**
  * Where the host's copy of the project stands relative to its server:
@@ -36,7 +38,8 @@ const STATUS_COLOR: Record<SaveStatus, string> = {
 };
 
 export interface SaveStatusIndicatorProps {
-  status: SaveStatus;
+  /** Ignored where the host has locked saving (see `lockedFeatures`), which has no state to report. */
+  status?: SaveStatus;
   /**
    * Makes the indicator a button while there is something to save
    * (`unsaved` or `error`), so an author who wants to be sure can save now.
@@ -46,9 +49,25 @@ export interface SaveStatusIndicatorProps {
 
 /**
  * The save state beside the title, as the host reports it: an icon, with the
- * words in its tooltip and accessible name.
+ * words in its tooltip and accessible name. Where saving is locked it is the
+ * struck-through cloud, grayed out, with the host's reason.
  */
 const SaveStatusIndicator = ({ status, onSaveNow }: SaveStatusIndicatorProps) => {
+  const lockedReason = useLockedReason("save");
+  if (lockedReason) {
+    return (
+      <LockedButton
+        reason={lockedReason}
+        label="Not saved"
+        className="shrink-0 flex items-center rounded border-none bg-transparent p-0.5 text-gray-400"
+        data-testid="save-status"
+      >
+        <CloudIcon status="offline" />
+      </LockedButton>
+    );
+  }
+  if (!status) return null;
+
   const { label, title } = STATUS_TEXT[status];
   const shared = {
     "data-testid": "save-status",

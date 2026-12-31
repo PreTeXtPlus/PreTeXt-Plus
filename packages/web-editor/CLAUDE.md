@@ -90,6 +90,28 @@ Book projects add a chapter layer: the host passes a `chapters` array, and the e
 - **Pasting a link** (`src/mediaUrls.ts`, called from `pasteConvert.ts`): a paste that is nothing but a link to a Desmos graph, a GeoGebra material, a YouTube video or a doenet.org activity (`/embed/<id>`) becomes the `<interactive>`/`<video>` that frames it, with the id (and a YouTube start time) read out of the address. A site's embed code — one lone `<iframe>`, which is what doenet.org hands out — is read as the link in its `src`. A doenet.org activity becomes `<interactive iframe="https://doenet.org/embed/<id>" width="100%" resize-behavior="responsive"/>`: its embed page posts `lti.frameResize`, so its height follows the activity as a placed one's does. Only where a block belongs — in running text it stays a link — and under the same switches as LaTeX paste conversion (the Edit menu toggle, Ctrl+Shift+V). An address whose id is not certain is left alone.
 - **Lint** (`editorConfigs/interactiveDiagnostics.ts`, `useInteractiveDiagnostics.ts`, owner `pretext-interactives`): what the schema accepts and the author did not mean. `@calcplot3d` without `@variant` is a warning with a quick fix; an interactive with no `@preview` and no `<static>` is a note, only when the host says the project builds something that is not a web page (`Editors`' `hasStaticOutput`). Read from the live buffer, like the placement check.
 
+### Locked features (`src/components/lockedFeatures.ts`)
+
+A host with no account behind it (the Rails app's anonymous `/tryit`) offers everything the
+browser can do and shows the rest *in its usual place*, grayed out, with the reason. A feature
+that is missing because the host left out its callback says nothing; a locked one says why.
+
+- **`lockedFeatures`** (`Editors`) maps a feature this package draws itself (`save`,
+  `imageUpload`, `fileUpload`, `sharedDocinfo`, `feedback`) to its reason, a whole sentence the
+  host writes. It travels by context: `useLockedReason(feature)`. A new feature that needs a
+  server gets a key here, and its control a locked look.
+- **`lockedReason`** is the same thing on something the host supplies: a menu entry,
+  `topBar.primaryAction`, an `importEngines` entry (`EditorImportEngine`; `resolveImportEngines`
+  leaves it out, so it is never called) or a `generatorRuntimes` entry (`runtimeFor` answers
+  `undefined`). The document preview draws a locked generator's reason where its picture would
+  be (`generatedImageResolver`).
+- A locked button or menu item is `aria-disabled`, never `disabled`: it has to take focus for a
+  keyboard or a touch screen to reach the reason. `LockedButton` is the button; where a form has
+  room, show the reason as text instead.
+- A host without a server only has to *create* records (with an id); the store owns every later
+  edit. Its pool props must keep their identity, since a new array is a reset. A stored picture's
+  `url` may be a `blob:` URL, which is used without the `?v=` digest.
+
 ### Content Conversion (`src/contentConversion.ts`)
 
 - Converts LaTeX → PreTeXt via `@pretextbook/latex-pretext`

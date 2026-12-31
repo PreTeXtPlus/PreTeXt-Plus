@@ -31,6 +31,8 @@ export interface GeneratedAssetPreviewProps {
   files?: readonly DiagramFile[];
   /** The generator's engine, or undefined when the host configured none. */
   runtime: GeneratorRuntime | undefined;
+  /** Why there is no engine, where the host says (`GeneratorRuntimeOptions.lockedReason`). */
+  lockedReason?: string;
   /**
    * A render of the current source, for the host to store. Rejecting means it
    * was not stored: the pane says so and offers to try again.
@@ -108,7 +110,7 @@ const useElapsedSeconds = (startedAt: number | null) => {
 const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedAssetPreviewProps>(
   function GeneratedAssetPreview(
     {
-      asset, docinfo, files = NO_FILES, runtime, onOutput, downloadUrlFor, readOnly, debounceMs = RENDER_DEBOUNCE_MS,
+      asset, docinfo, files = NO_FILES, runtime, lockedReason, onOutput, downloadUrlFor, readOnly, debounceMs = RENDER_DEBOUNCE_MS,
     },
     ref,
   ) {
@@ -351,13 +353,18 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
         <div data-testid="generated-asset-status" className="text-[0.8rem] text-slate-500 text-center">
           {statusLine}
         </div>
-        {manual && runtime && (
+        {manual && (runtime || lockedReason) && (
           <button
             type="button"
             data-testid="render-generated-asset"
             disabled={!canRender || isRendering}
-            title="Update the preview (Ctrl+Enter)"
-            className="rounded border border-blue-700 bg-blue-600 px-3 py-1 text-[0.8rem] font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:border-blue-200 disabled:bg-blue-300"
+            title={runtime ? "Update the preview (Ctrl+Enter)" : lockedReason}
+            className={clsx(
+              "rounded border px-3 py-1 text-[0.8rem] font-medium disabled:cursor-not-allowed",
+              runtime
+                ? "border-blue-700 bg-blue-600 text-white hover:bg-blue-700 disabled:border-blue-200 disabled:bg-blue-300"
+                : "border-gray-300 bg-gray-200 text-gray-500",
+            )}
             onClick={renderNow}
           >
             {isRendering ? "Making preview…" : hasPicture ? "Refresh" : "Preview"}
@@ -405,8 +412,8 @@ const GeneratedAssetPreview = forwardRef<GeneratedAssetPreviewHandle, GeneratedA
           </div>
         )}
         {!runtime ? (
-          <div className="text-[0.75rem] text-slate-400 text-center">
-            {manual
+          <div className="text-[0.75rem] text-slate-500 text-center" data-testid="generated-asset-unavailable">
+            {lockedReason ? lockedReason : manual
               ? "Previews aren't available here. The image will appear when you build."
               : "Live previews aren't available here. The image will appear when you build."}
           </div>

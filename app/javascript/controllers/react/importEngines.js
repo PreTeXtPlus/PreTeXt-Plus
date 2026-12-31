@@ -181,10 +181,17 @@ function buildPandocEngine({ pandocUrl, csrfToken }) {
  * that was never there: it would widen the file picker's accept list to formats
  * this deployment cannot actually import.
  *
- * @param {{ pandocUrl?: string, csrfToken?: string }} config
- * @returns {import("@pretextbook/import/react").ImportEngine[]}
+ * With `pandocLockedReason` it is listed but never called: the editor's dialog
+ * shows what it would read grayed out, with that sentence. For /tryit, whose
+ * visitors have no account to reach the proxy with.
+ *
+ * @param {{ pandocUrl?: string, csrfToken?: string, pandocLockedReason?: string }} config
+ * @returns {import("@pretextbook/web-editor").EditorImportEngine[]}
  */
-export function buildImportEngines({ pandocUrl, csrfToken }) {
+export function buildImportEngines({ pandocUrl, csrfToken, pandocLockedReason }) {
+  if (pandocLockedReason) {
+    return [builtinEngine, { ...buildPandocEngine({ pandocUrl: "" }), lockedReason: pandocLockedReason }];
+  }
   return pandocUrl
     ? [builtinEngine, buildPandocEngine({ pandocUrl, csrfToken })]
     : [builtinEngine];

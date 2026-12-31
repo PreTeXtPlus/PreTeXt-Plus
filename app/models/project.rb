@@ -443,7 +443,7 @@ class Project < ApplicationRecord
   end
 
   def self.tryit
-    project = self.new(title: "Try it!")
+    project = self.new(title: "Try PreTeXt.Plus!")
     project.docinfo = TRYIT_DOCINFO
     project.divisions.build(ref: "tryit", is_root: true, division_type: "article", title: "Try PreTeXt.Plus!",
       source_format: :latex, source: TRYIT_ROOT_SOURCE)

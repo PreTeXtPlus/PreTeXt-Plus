@@ -7,6 +7,8 @@ import EditorTitleField from "./EditorTitleField";
 import SaveStatusIndicator, { type SaveStatus } from "./SaveStatusIndicator";
 import StoreFeedbackLink from "./StoreFeedbackLink";
 import { buildDocumentActionEntries } from "./documentActionMenuEntries";
+import LockedButton from "./LockedButton";
+import { useLockedReason } from "./lockedFeatures";
 import { useEditorStore } from "../store/hooks";
 import { LANGUAGES } from "../languages";
 import type { EditorLanguage, SourceFormat } from "../types/editor";
@@ -46,8 +48,14 @@ export interface TopBarPrimaryAction {
   title?: string;
   /** Shown before the label, and in its place below the compact-viewport breakpoint. */
   icon?: ReactNode;
-  onSelect: () => void;
+  /** Omit only alongside `lockedReason`. */
+  onSelect?: () => void;
+  /** Why the button does nothing here, as a sentence: it is shown grayed out, with the reason on hover or focus. */
+  lockedReason?: string;
 }
+
+const PRIMARY_ACTION_CLASSES =
+  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium max-[52rem]:px-2";
 
 export interface TopBarProps {
   /** Rendered at the far left of the bar — e.g. the host's app logo/wordmark, linked to its home route. Falls back to a plain "✏️" when omitted. */
@@ -93,7 +101,7 @@ export interface TopBarProps {
   primaryAction?: TopBarPrimaryAction;
 
   // ── File menu ──────────────────────────────────────────────────────────
-  /** If provided, a "Save & close" row is shown in the File menu. */
+  /** If provided, a "Save & close" row is shown in the File menu — as it is, grayed out, where the host has locked saving. */
   onSaveAndClose?: () => void;
   /** Label for the Save & Close row. Defaults to `"Save & Close"`. */
   saveAndCloseLabel?: string;
@@ -150,6 +158,7 @@ export interface TopBarProps {
 const TopBar = (props: TopBarProps) => {
   const state = props.menuState ?? DEFAULT_MENU_STATE;
   const primaryAction = props.primaryAction;
+  const saveLockedReason = useLockedReason("save");
   const language = useEditorStore((s) => s.language);
   const updateLanguage = useEditorStore((s) => s.updateLanguage);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -194,18 +203,28 @@ const TopBar = (props: TopBarProps) => {
       hideExercises: props.hideExercises,
       onShowFullSource: props.onShowFullSource,
     }),
-    ...(props.onSaveAndClose
+    ...(props.onSaveAndClose || saveLockedReason
       ? [
           { kind: "separator" as const, key: "save-and-close-sep" },
           {
             kind: "item" as const,
             key: "save-and-close",
             label: props.saveAndCloseLabel || "Save & Close",
-            onSelect: props.onSaveAndClose,
+            onSelect: () => props.onSaveAndClose?.(),
+            lockedReason: saveLockedReason,
           },
         ]
       : []),
   ];
+
+  const primaryActionContent = primaryAction && (
+    <>
+      {primaryAction.icon}
+      <span className={clsx(primaryAction.icon != null && "max-[52rem]:sr-only")}>
+        {primaryAction.label}
+      </span>
+    </>
+  );
 
   // `relative z-30` lifts the whole bar — and so its open menus — above the
   // workspace below it, whose own z-indexes (the editor title bar and its
@@ -220,12 +239,10 @@ const TopBar = (props: TopBarProps) => {
           readOnly={props.titleOverride != null}
           titleOverride={props.titleOverride}
         />
-        {props.saveStatus && (
-          <SaveStatusIndicator
-            status={props.saveStatus}
-            onSaveNow={props.onSaveNow}
-          />
-        )}
+        <SaveStatusIndicator
+          status={props.saveStatus}
+          onSaveNow={props.onSaveNow}
+        />
       </div>
       <div className="flex items-center w-full min-w-0 [grid-area:menu]">
         <CodeEditorMenu
@@ -278,17 +295,27 @@ const TopBar = (props: TopBarProps) => {
       </div>
       {primaryAction && (
         <div className="flex items-center pl-2 pr-3 max-[52rem]:pr-2 [grid-area:action]">
-          <button
-            type="button"
-            className="flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white cursor-pointer hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 max-[52rem]:px-2"
-            title={primaryAction.title}
-            onClick={primaryAction.onSelect}
-          >
-            {primaryAction.icon}
-            <span className={clsx(primaryAction.icon != null && "max-[52rem]:sr-only")}>
-              {primaryAction.label}
-            </span>
-          </button>
+          {primaryAction.lockedReason ? (
+            <LockedButton
+              reason={primaryAction.lockedReason}
+              align="right"
+              className={clsx(PRIMARY_ACTION_CLASSES, "bg-gray-200 text-gray-500")}
+            >
+              {primaryActionContent}
+            </LockedButton>
+          ) : (
+            <button
+              type="button"
+              className={clsx(
+                PRIMARY_ACTION_CLASSES,
+                "bg-indigo-600 text-white cursor-pointer hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600",
+              )}
+              title={primaryAction.title}
+              onClick={primaryAction.onSelect}
+            >
+              {primaryActionContent}
+            </button>
+          )}
         </div>
       )}
       {props.accountArea && (

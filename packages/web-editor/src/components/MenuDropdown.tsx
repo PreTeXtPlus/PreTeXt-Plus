@@ -25,6 +25,13 @@ export type MenuLeafEntry =
       shortcut?: string;
       disabled?: boolean;
       /**
+       * Why the host can't offer this item here, as a sentence. The row is
+       * grayed out with the reason under its label, and selecting it does
+       * nothing. Unlike a `disabled` row it can still be reached from the
+       * keyboard, so the reason can be read.
+       */
+      lockedReason?: string;
+      /**
        * Present on an item that toggles a setting rather than performing an
        * action: it renders as a checkbox item and reads as one. Absent on an
        * ordinary action, which has no checked state to report.
@@ -92,6 +99,9 @@ const BUTTON_CLASSES =
 
 const ITEM_CLASSES =
   "flex w-full items-center gap-6 py-1.5 px-2.5 text-left bg-transparent border-none rounded cursor-pointer text-[13px] font-medium leading-[1.3] whitespace-nowrap text-[#1f1f1f] enabled:hover:bg-[#e8e8e8] enabled:focus-visible:bg-[#e8e8e8] focus:outline-none disabled:text-gray-400 disabled:cursor-not-allowed";
+
+const LOCKED_ITEM_CLASSES =
+  "flex w-full flex-col items-start gap-0.5 py-1.5 px-2.5 text-left bg-transparent border-none rounded cursor-not-allowed text-[13px] font-medium leading-[1.3] whitespace-nowrap text-gray-400 hover:bg-[#f5f5f5] focus-visible:bg-[#f5f5f5] focus:outline-none";
 
 const PANEL_CHROME =
   "p-1 bg-white border border-[#d0d0d0] rounded-md shadow-[0_6px_16px_rgba(0,0,0,0.14)]";
@@ -432,6 +442,27 @@ const MenuPanel = ({
         >
           {entry.label}
         </div>
+      );
+    }
+    if (entry.lockedReason) {
+      return (
+        <button
+          key={entry.key}
+          type="button"
+          role="menuitem"
+          aria-disabled="true"
+          data-menu-item
+          tabIndex={-1}
+          className={LOCKED_ITEM_CLASSES}
+          onPointerEnter={
+            topLevel && hasSubmenus ? (e) => hoverRow(e, null) : undefined
+          }
+        >
+          <span>{entry.label}</span>
+          <span className="max-w-[230px] whitespace-normal text-[11px] font-normal text-gray-500">
+            {entry.lockedReason}
+          </span>
+        </button>
       );
     }
     return (

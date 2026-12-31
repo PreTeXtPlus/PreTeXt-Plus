@@ -704,7 +704,7 @@ the sageplot copied from the cache rather than generated.
 | MathJax or RaTeX variant? | — | MathJax: labels look like a build's and MathJax is already in the worker. RaTeX drops MathJax (smaller worker bundle, bigger wasm) at the cost of KaTeX-styled labels. |
 | Should a docinfo macros edit re-render every PreFigure asset? | — | Only the open one renders; the rest show "source changed" until opened. Fine. |
 | Is `diagcess` redistribution acceptable for an annotated preview? | 4 | Load PreTeXt's shipped copy; ask Volker Sorge before vendoring. |
-| Should `tryit` get PreFigure? | 4 | No — nothing to save to. |
+| Should `tryit` get PreFigure? | 4 | Decided: yes, and TikZ (2026-12-31). The picture is kept in the page as a `blob:` URL instead of being saved. Asymptote and Sage can be written there but not drawn, since that needs the build server. |
 | Does a literal `&` in a `tikzcd` survive core's `ampersand replacement=\amp`? | — | Not on TikZJax's engine (2026-10-30): "Undefined control sequence" at the `&`, from PGF's matrix code, so the build probably fails too. Confirm in the spike against `pretext generate`. The pane's error already names `\amp` when a failed `tikzcd` has an `&`; Labs' `tikzcd` sample uses `&`. |
 | Send Jason Siefken the rust-tikz font fixes? | — | Yes, whichever engine we pick: the three host fixes (see the survey) probably explain the bold limitation in its README. Nothing has been sent yet. |
 | Commit the mp-tikz-wasm release, or fetch it at build? | — | Decided: a pinned version with a checksum (`config/tikz_engine.json`), fetched by its own script, not by the build (7.1.6). |

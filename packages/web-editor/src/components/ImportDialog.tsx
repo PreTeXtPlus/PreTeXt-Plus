@@ -30,7 +30,7 @@ import {
 } from "react";
 import { Editor } from "@monaco-editor/react";
 import { experimentalEngineFor, experimentalEngines } from "@pretextbook/import";
-import type { ConversionShare, ImportEngine } from "@pretextbook/import/react";
+import type { ConversionShare } from "@pretextbook/import/react";
 import {
   acceptedImportExtensions,
   alternateTextEngine,
@@ -40,7 +40,9 @@ import {
   detectImportFormat,
   fitImportForDivision,
   resolveImportEngines,
+  lockedImportReason,
   routeImportFile,
+  type EditorImportEngine,
 } from "../importConvert";
 import type { CleanFinding } from "../cleanFindings";
 import type { SourceFormat } from "../types/editor";
@@ -71,9 +73,10 @@ import {
 interface ImportDialogProps {
   /**
    * Converters for files that are not plain text, in precedence order.
-   * Defaults to `@pretextbook/import`'s built-in one.
+   * Defaults to `@pretextbook/import`'s built-in one. What a locked one would
+   * read is shown as unavailable (see `EditorImportEngine`).
    */
-  engines?: ImportEngine[];
+  engines?: EditorImportEngine[];
   /**
    * Receives a file an experimental engine converted, and what came of it,
    * when the author leaves sharing on. Not awaited; omit it and the checkbox
@@ -127,6 +130,7 @@ const ImportDialog = ({
   onClose,
 }: ImportDialogProps) => {
   const engineList = useMemo(() => resolveImportEngines(engines), [engines]);
+  const lockedEngines = useMemo(() => (engines ?? []).filter((e) => e.lockedReason), [engines]);
   const accept = useMemo(
     () => acceptedImportExtensions(engineList).join(","),
     [engineList],
@@ -179,6 +183,9 @@ const ImportDialog = ({
     () => alternateTextEngine(format, engineList),
     [format, engineList],
   );
+  const lockedAlternate = alternate
+    ? undefined
+    : alternateTextEngine(format, [...engineList, ...lockedEngines]);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -286,7 +293,7 @@ const ImportDialog = ({
   const openFile = (picked: File) => {
     const route = routeImportFile(picked.name, engineList);
     if (route.kind === "unsupported") {
-      alert(route.message);
+      alert(lockedImportReason(picked.name, lockedEngines) ?? route.message);
       return;
     }
     clearResult();
@@ -470,6 +477,21 @@ const ImportDialog = ({
                     Convert with {alternate.label} instead
                   </DialogCheckboxRow>
                 )}
+                {lockedAlternate && (
+                  <DialogCheckboxRow className="mt-1 text-slate-400!">
+                    <input type="checkbox" disabled />
+                    Convert with {lockedAlternate.label} instead
+                  </DialogCheckboxRow>
+                )}
+                {lockedEngines.map((engine) => (
+                  <p
+                    key={engine.id}
+                    className="m-0 mt-1 py-[0.4rem] px-[0.6rem] bg-slate-100 text-slate-500 rounded text-[0.83rem]"
+                    data-testid="import-locked-engine"
+                  >
+                    {engine.lockedReason}
+                  </p>
+                ))}
               </>
             )}
             {showNotice && noticeEngine?.experimentalNotice && (

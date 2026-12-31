@@ -53,7 +53,13 @@ const DataFilePreview = ({ assets, runtimes, ...pane }: DataFilePreviewProps) =>
           <span id="data-file-preview-image">{asset.title || asset.ref}</span>
         )}
       </div>
-      <GeneratedAssetPreview key={asset.ref} asset={asset} runtime={runtimeFor(generator.id, runtimes)} {...pane} />
+      <GeneratedAssetPreview
+        key={asset.ref}
+        asset={asset}
+        runtime={runtimeFor(generator.id, runtimes)}
+        lockedReason={runtimes?.[generator.id]?.lockedReason}
+        {...pane}
+      />
     </div>
   );
 };
